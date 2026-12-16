@@ -10,8 +10,9 @@ const redPng = 'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAeUlEQVR4nO3PQQkA
 
 function responsesEndpoint(baseUrl) {
   const url = new URL(baseUrl);
-  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash ||
-      url.hostname.endsWith('.example')) {
+  const hostname = url.hostname.replace(/\.$/, '');
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password ||
+      url.search || url.hash || hostname.endsWith('.example')) {
     throw new Error('invalid_api_base_url');
   }
   const prefix = url.pathname.replace(/\/+$/, '');

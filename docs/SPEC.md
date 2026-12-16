@@ -112,13 +112,14 @@ Shell 负责加载素材、计时、输入、渲染调用、重开和异常捕�
 
 ### P0 模型探测
 
-Node.js 22+ 下，将 `OPENAI_API_KEY`、`OPENAI_BASE_URL` 和 `OPENAI_MODEL` 注入当前进程环境后执行 `node scripts/probe-model.mjs`。使用 HR 给定的 HTTPS API base URL 和模型名，作业目标为 `gpt-6.2-sol`。脚本只向配置的 Responses API 发起请求，分别验证文本应答和合成图片颜色识别，记录 HTTP 状态、响应结构、探测结果和毫秒耗时。脚本不输出请求体、原始响应、URL 或凭证。
+Node.js 22+ 下，将 `OPENAI_API_KEY`、`OPENAI_BASE_URL` 和 `OPENAI_MODEL` 注入当前进程环境后执行 `node scripts/probe-model.mjs`。使用 HR 给定的 API base URL 和模型名，作业目标为 `gpt-6.2-sol`。`OPENAI_BASE_URL` 支持 HTTP 和 HTTPS，拒绝 `.example` 占位域名、非法 URL，以及含凭证、查询参数或片段的 URL。脚本只向配置的 Responses API 发起请求，分别验证文本应答和合成图片颜色识别，记录 HTTP 状态、响应结构、探测结果和毫秒耗时。脚本不输出请求体、原始响应、URL 或凭证。
 
-| 检查 | 脱敏结论 |
-| --- | --- |
-| 配置 | 当前执行环境未注入上述三项配置 |
-| 真实连通性、响应结构和延迟 | 待注入配置后实测 |
-| 真实图片多模态支持 | 待注入配置后实测 |
+本地通过公司提供的 HTTP 中转地址调用 `gpt-6.2-sol` 的 Responses API。以下耗时为脚本记录的单次端到端耗时。
+
+| 探测 | 结果 | HTTP 状态 | 耗时 | 实测验证 |
+| --- | --- | --- | --- | --- |
+| 文本 | `passed` | 200 | 4,985 ms | 响应结构通过校验，返回预期文本 |
+| 图片 | `passed` | 200 | 5,117 ms | 响应结构通过校验，正确识别合成测试图的颜色 |
 
 ## 4. 48 小时执行顺序
 
@@ -198,7 +199,7 @@ Node.js 22+ 下，将 `OPENAI_API_KEY`、`OPENAI_BASE_URL` 和 `OPENAI_MODEL` �
 
 | 阶段 | 验收勾选 | 提交证据 |
 | --- | --- | --- |
-| P0 · 规格与探测 | ☑ 规格、项目规则、忽略规范、Skill 和探测脚本齐备<br>☐ 真实 Responses 文本及图片探测并记录结论 | 安全自检与 P0 本地提交；真实探测待凭证注入 |
+| P0 · 规格与探测 | ☑ 规格、项目规则、忽略规范、Skill 和探测脚本齐备<br>☑ 真实 Responses 文本及图片探测通过 | 安全自检、P0 本地提交及本规格的脱敏实测结果 |
 | P1 · Compose 与远端 Play | ☐ Compose 可启动，初始游戏可从 Home 打开<br>☐ 浏览器 Network 证实独立运行域从 MinIO 提供对象 | 启动、网络请求及可玩截图 |
 | P2 · Auth 与任务 | ☐ 注册、会话恢复、退出和页面/API 权限通过<br>☐ 图片上传、任务状态、Worker 进度与重启恢复通过 | 权限验收和任务日志 |
 | P3 · 生成与发布 | ☐ 两个 Agent 完成真实生成，Validator 校验与两次修复上限可验证<br>☐ 预览、发布与访客游玩全链打通 | 任务、版本、对象和访客证据 |
