@@ -1,7 +1,57 @@
 # AI 互动游戏平台
 
-AI Agent 工程师面试作业仓库。题目、核心流程、验收标准和提交清单见[面试作业](面试作业.md)。
+AI Agent 工程师面试作业仓库。当前 Demo 可在本地以访客身份从首页打开《星星接力》，在独立运行域加载并游玩。
 
-当前仓库包含题面，应用尚未实现。
+- [面试作业](面试作业.md)
+- [项目规格与阶段进度](docs/SPEC.md)
+- [系统架构与 OAuth 设计](docs/ARCHITECTURE.md)
+- [AI 协作记录](docs/AI_COLLABORATION_LOG.md)
+- [P1 验收证据](docs/evidence/p1/README.md)
 
-开发阶段、运行契约和验收条件见[项目规格书](docs/SPEC.md)。
+## 本地启动
+
+需要 Docker Engine 与 Docker Compose v2 或更新版本。本机运行检查另需 Node.js 22.12+ 和 npm。首次构建会拉取基础镜像、npm 依赖和固定版本的 MinIO 社区版 Go 源码及依赖。
+
+```sh
+cp .env.example .env
+docker compose config --quiet
+docker compose up --build -d
+docker compose ps -a
+```
+
+Compose 默认值可直接用于本地演示。`POSTGRES_*` 配置数据库，`S3_*` 配置 S3 客户端与本地 MinIO，`WEB_ORIGIN` 和 `RUNTIME_ORIGIN` 配置浏览器来源。两处来源使用不同主机名。会话和模型变量当前为后续阶段预留。
+
+| 服务 | 访问方式 |
+| --- | --- |
+| Web | [http://localhost:5173](http://localhost:5173) |
+| 游戏 API | 同源 `/api/games`，Compose 内部 `api:3000` |
+| Runtime | `http://127.0.0.1:8081` |
+| PostgreSQL、MinIO | Compose 内网 `postgres:5432` 与 `minio:9000` |
+| 初始化 | `init` 执行迁移和样例导入，成功时正常退出 |
+
+打开首页，点击《星星接力》，用方向键或 A / D 移动收集器，也可在画面中拖动。接住 5 颗星星获胜，漏掉 3 颗结束。样例来自 `db/seeds/star-catcher/`，初始化将其上传至私有桶并登记为已发布版本。重复初始化会校验包内容并保留发布时间。
+
+浏览器 Network 中可看到同源 API 返回卡片和版本信息，以及独立运行域返回的 manifest、HTML、Shell 和游戏脚本。运行服务使用对象键记录读取结果。
+
+```sh
+docker compose logs init runtime
+docker compose down
+```
+
+## 开发检查
+
+```sh
+npm ci
+npm run lint
+npm run typecheck
+npm test
+npm run build
+npx playwright install chromium
+npm run test:e2e
+```
+
+Playwright 默认连接已启动的 Compose 环境。可用 `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e` 使用本机 Chrome。访客测试的截图和网络记录位于 `test-results/`。
+
+Web 采用 React、Vite 和 TypeScript，由 Nginx 提供静态页面及同源 API 代理。API 与 Runtime 使用 Fastify、Zod 和 PostgreSQL，Runtime 通过 AWS S3 SDK 访问 MinIO。Canvas Shell 通过受限绘图接口承载游戏脚本。
+
+账号、Create、生成与发布、后续样例和演示视频随规格的相应阶段交付。

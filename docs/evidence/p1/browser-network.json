@@ -1,0 +1,38 @@
+[
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:8081/games/10000000-0000-4000-8000-000000000001/versions/20000000-0000-4000-8000-000000000001/cover.png",
+    "status": 200,
+    "contentType": "image/png"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:8081/games/10000000-0000-4000-8000-000000000001/versions/20000000-0000-4000-8000-000000000001/manifest.json",
+    "status": 200,
+    "contentType": "application/json; charset=utf-8"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:8081/games/10000000-0000-4000-8000-000000000001/versions/20000000-0000-4000-8000-000000000001/index.html",
+    "status": 200,
+    "contentType": "text/html; charset=utf-8"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:8081/games/10000000-0000-4000-8000-000000000001/versions/20000000-0000-4000-8000-000000000001/runtime.css",
+    "status": 200,
+    "contentType": "text/css; charset=utf-8"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:8081/games/10000000-0000-4000-8000-000000000001/versions/20000000-0000-4000-8000-000000000001/runtime-shell.js",
+    "status": 200,
+    "contentType": "text/javascript; charset=utf-8"
+  },
+  {
+    "method": "GET",
+    "url": "http://127.0.0.1:8081/games/10000000-0000-4000-8000-000000000001/versions/20000000-0000-4000-8000-000000000001/game.js",
+    "status": 200,
+    "contentType": "text/javascript; charset=utf-8"
+  }
+]

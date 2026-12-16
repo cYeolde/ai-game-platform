@@ -1,0 +1,10 @@
+{
+  "protocolVersion": 1,
+  "gameId": "10000000-0000-4000-8000-000000000001",
+  "versionId": "20000000-0000-4000-8000-000000000001",
+  "entry": "index.html",
+  "title": "星星接力",
+  "instructions": "用 ← →、A / D 或在画面内拖动来移动收集器。接住 5 颗星星即获胜，漏掉 3 颗则挑战结束。",
+  "cover": "cover.png",
+  "assets": {}
+}

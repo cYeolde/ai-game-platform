@@ -27,3 +27,7 @@ logs/
 ._*
 Thumbs.db
 Desktop.ini
+
+# Browser test output
+playwright-report/
+test-results/

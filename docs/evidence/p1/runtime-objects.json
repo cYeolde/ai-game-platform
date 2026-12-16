@@ -1,0 +1,44 @@
+[
+  {
+    "time": 1797436322376,
+    "reqId": "req-c",
+    "objectKey": "games/10000000-0000-4000-8000-000000000001/versions/20000000-0000-4000-8000-000000000001/cover.png",
+    "status": 200,
+    "msg": "object served from S3"
+  },
+  {
+    "time": 1797436334864,
+    "reqId": "req-m",
+    "objectKey": "games/10000000-0000-4000-8000-000000000001/versions/20000000-0000-4000-8000-000000000001/manifest.json",
+    "status": 200,
+    "msg": "object served from S3"
+  },
+  {
+    "time": 1797436334874,
+    "reqId": "req-n",
+    "objectKey": "games/10000000-0000-4000-8000-000000000001/versions/20000000-0000-4000-8000-000000000001/index.html",
+    "status": 200,
+    "msg": "object served from S3"
+  },
+  {
+    "time": 1797436334885,
+    "reqId": "req-o",
+    "objectKey": "games/10000000-0000-4000-8000-000000000001/versions/20000000-0000-4000-8000-000000000001/runtime.css",
+    "status": 200,
+    "msg": "object served from S3"
+  },
+  {
+    "time": 1797436334886,
+    "reqId": "req-q",
+    "objectKey": "games/10000000-0000-4000-8000-000000000001/versions/20000000-0000-4000-8000-000000000001/game.js",
+    "status": 200,
+    "msg": "object served from S3"
+  },
+  {
+    "time": 1797436334886,
+    "reqId": "req-p",
+    "objectKey": "games/10000000-0000-4000-8000-000000000001/versions/20000000-0000-4000-8000-000000000001/runtime-shell.js",
+    "status": 200,
+    "msg": "object served from S3"
+  }
+]

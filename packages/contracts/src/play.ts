@@ -1,0 +1,73 @@
+import { z } from 'zod';
+
+export const gameIdSchema = z.uuid();
+export const slugSchema = z.string().max(100).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+export const packagePathSchema = z.string().max(240).regex(
+  /^(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)+$/,
+);
+
+export function versionPrefix(gameId: string, versionId: string) {
+  return `games/${gameId}/versions/${versionId}/`;
+}
+
+export function objectContentType(path: string) {
+  switch (path.split('.').at(-1)) {
+    case 'html': return 'text/html; charset=utf-8';
+    case 'json': return 'application/json; charset=utf-8';
+    case 'css': return 'text/css; charset=utf-8';
+    case 'js': return 'text/javascript; charset=utf-8';
+    case 'png': return 'image/png';
+    case 'jpg':
+    case 'jpeg': return 'image/jpeg';
+    case 'webp': return 'image/webp';
+    case 'svg': return 'image/svg+xml';
+  }
+}
+
+const identifier = z.string().min(1).max(100);
+export const manifestSchema = z.strictObject({
+  protocolVersion: z.literal(1),
+  gameId: gameIdSchema,
+  versionId: gameIdSchema,
+  entry: z.literal('index.html'),
+  title: z.string().min(1).max(120),
+  instructions: z.string().min(1).max(1000),
+  cover: packagePathSchema,
+  assets: z.record(identifier, z.strictObject({
+    path: packagePathSchema,
+    mediaType: z.enum(['image/png', 'image/jpeg', 'image/webp']),
+  })),
+});
+export type GameManifest = z.infer<typeof manifestSchema>;
+
+export const gameCardSchema = z.strictObject({
+  id: gameIdSchema,
+  versionId: gameIdSchema,
+  slug: slugSchema,
+  title: z.string(),
+  description: z.string(),
+  tags: z.array(z.string()),
+  author: z.string(),
+  publishedAt: z.iso.datetime(),
+  coverUrl: z.url({ protocol: /^https?$/ }),
+});
+export type GameCard = z.infer<typeof gameCardSchema>;
+
+export const gameDetailSchema = gameCardSchema.extend({
+  instructions: z.string(),
+  manifestUrl: z.url({ protocol: /^https?$/ }),
+});
+
+const session = z.uuid();
+export const runtimeMessageSchema = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('ready'), session }),
+  z.strictObject({ type: z.literal('runtime-error'), session }),
+  z.strictObject({
+    type: z.literal('game-over'),
+    session,
+    outcome: z.enum(['win', 'lose']),
+    score: z.number().optional(),
+    reason: z.string().max(160).optional(),
+  }),
+]);
+export type RuntimeMessage = z.infer<typeof runtimeMessageSchema>;
