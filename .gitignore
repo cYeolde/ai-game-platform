@@ -1,4 +1,29 @@
-.DS_Store
+# Credentials and environment files
 .env
 .env.*
 !.env.example
+*.key
+*.pem
+auth.json
+
+# Dependencies and build output
+node_modules/
+dist/
+
+# Debug logs and editor leftovers
+*.log
+*.log.*
+logs/
+*.tmp
+*.swp
+*.swo
+*~
+
+# System files
+.DS_Store
+.AppleDouble
+.Spotlight-V100
+.Trashes
+._*
+Thumbs.db
+Desktop.ini
