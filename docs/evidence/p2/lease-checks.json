@@ -1,0 +1,29 @@
+{
+  "parallelClaims": 1,
+  "staleWritesRejected": true,
+  "final": {
+    "status": "failed",
+    "attempts": 3,
+    "error_code": "WORKER_RETRY_EXHAUSTED",
+    "lease_cleared": true,
+    "claim_cleared": true
+  },
+  "events": [
+    {
+      "attempt": 1,
+      "event_type": "claimed"
+    },
+    {
+      "attempt": 2,
+      "event_type": "reclaimed"
+    },
+    {
+      "attempt": 3,
+      "event_type": "reclaimed"
+    },
+    {
+      "attempt": 3,
+      "event_type": "failed"
+    }
+  ]
+}

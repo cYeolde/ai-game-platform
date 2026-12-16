@@ -1,0 +1,60 @@
+{
+  "jobId": "e931f86e-ecfe-4665-945d-00d24397d0ce",
+  "assetId": "2e3e7298-61bf-4498-ad6a-502bcf9c58ad",
+  "workerInstances": 2,
+  "initialOwners": 1,
+  "leaseRenewedByMs": 10017,
+  "stoppedWorkerExit": "137",
+  "recovered": {
+    "jobId": "e931f86e-ecfe-4665-945d-00d24397d0ce",
+    "prompt": "暂停对象存储以验证 Worker 租约续期与接管。",
+    "assetId": "2e3e7298-61bf-4498-ad6a-502bcf9c58ad",
+    "status": "failed",
+    "step": "planning",
+    "attempts": 2,
+    "events": [
+      {
+        "at": "2026-12-16T17:16:15.463Z",
+        "step": "checking_input",
+        "type": "claimed",
+        "agent": "Worker",
+        "attempt": 1,
+        "summary": "Worker 已领取，开始检查任务输入。",
+        "durationMs": null
+      },
+      {
+        "at": "2026-12-16T17:16:55.972Z",
+        "step": "checking_input",
+        "type": "reclaimed",
+        "agent": "Worker",
+        "attempt": 2,
+        "summary": "上一轮租约已过期，Worker 重新领取。",
+        "durationMs": null
+      },
+      {
+        "at": "2026-12-16T17:16:56.025Z",
+        "step": "checking_input",
+        "type": "completed",
+        "agent": "Worker",
+        "attempt": 2,
+        "summary": "已从对象存储读取图片并核对校验摘要。",
+        "durationMs": 41
+      },
+      {
+        "at": "2026-12-16T17:16:56.030Z",
+        "step": "planning",
+        "type": "unavailable",
+        "agent": "Worker",
+        "attempt": 2,
+        "summary": "输入检查已完成，生成阶段将在 P3 开放。",
+        "durationMs": null
+      }
+    ],
+    "result": null,
+    "error": {
+      "code": "GENERATION_NOT_AVAILABLE",
+      "step": "planning",
+      "message": "输入检查已完成，游戏生成将在下一阶段开放。"
+    }
+  }
+}

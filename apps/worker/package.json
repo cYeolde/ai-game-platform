@@ -1,0 +1,5 @@
+{
+  "name": "@game/worker",
+  "private": true,
+  "type": "module"
+}

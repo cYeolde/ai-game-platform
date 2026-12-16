@@ -2,8 +2,13 @@
   "name": "game-platform",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.12" },
-  "workspaces": ["apps/*", "packages/*"],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
@@ -11,13 +16,16 @@
     "build": "tsc && npm run build --workspace @game/web",
     "init": "node dist/scripts/init.js",
     "start:api": "node dist/apps/api/src/index.js",
+    "start:worker": "node dist/apps/worker/src/index.js",
     "start:runtime": "node dist/apps/runtime/src/index.js",
     "test:e2e": "playwright test"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1000.0",
+    "@fastify/multipart": "^10.1.10",
     "fastify": "^5.7.0",
     "pg": "^8.18.0",
+    "sharp": "^0.35.6",
     "zod": "^4.3.0"
   },
   "devDependencies": {

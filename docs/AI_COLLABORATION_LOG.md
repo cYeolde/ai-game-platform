@@ -38,3 +38,11 @@
 - **AI 出错与人工修正**。用户安装 OrbStack、要求先做只读复核，再明确授权修复。AI 发现初版 Runtime 复用了 MinIO 管理员凭证，Shell 从 URL fragment 读取消息目标来源。复核时首轮浏览器测试命中占用相同宿主机端口的 Lima 实例，AI 比对 API 和 OrbStack 数据库的发布时间后定位到端口冲突，改用临时代理直连 OrbStack 容器重测。
 - **Review 与验证**。只读 SQL 查到迁移、样例与发布版本，API 字段与入库记录一致。六份 Runtime 响应与 MinIO 原件的 SHA-256 逐一匹配，匿名读取返回 `403`。修复后在既有 OrbStack 卷上重新构建并启动 Compose，验证 Runtime 读取返回 `200`、带防覆盖条件的写入返回 `403`、缺失对象返回 `404`，权限初始化可重复执行。lint、类型检查、3 项 Vitest 测试、构建和 2 项 Playwright 测试通过，浏览器验证了新版消息来源、实际游玩和失败重试。
 - **证据与待办**。P1 初版提交为 `c4a9225`。本条修复已在 OrbStack 的既有卷上验证，修复尚待提交。[P1 初版验收证据](evidence/p1/README.md) · [新版浏览器断言](../tests/e2e/public-play.spec.ts)
+
+### 2026-12-17 · P2 Auth 与任务
+
+- **目标、工具和模型**。用 Codex（GPT-6）、OrbStack、PostgreSQL、MinIO、Vitest 和 Playwright 实施账号、素材、任务及租约恢复。
+- **关键 Prompt**。「请先读AGENTS.md和docs/SPEC.md，我们开始执行 P2，先在对话里给一份简洁的实施计划（涉及文件、核心接口、Worker 租约/状态机制、验收方式），等我确认后再写代码」。用户确认「按计划开始」。
+- **分工**。用户确认阶段范围和计划。AI 实现数据库迁移、会话和素材 API、Create、Worker 状态流转及测试，审查越权、租约与事务边界。
+- **验证中的修正**。首轮 Playwright 的 API 测试把文件路径作为表单文本传递，命中了上传限制。将测试参数改成包含图片字节、文件名和 MIME 的文件字段，从最终构建复跑。
+- **验证与证据**。npm 检查与构建通过，Chrome 共 4 项端到端测试通过。独立 Compose 启动成功，验证匿名素材访问拒绝、双 Worker 续约与接管、拒绝旧写入和领取预算耗尽。[P2 验收证据](evidence/p2/README.md)

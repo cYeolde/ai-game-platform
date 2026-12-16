@@ -22,9 +22,14 @@ flowchart LR
 - Web 从 API 得到 manifest 地址，校验独立主机、版本及包入口，再加载沙箱 iframe。Runtime 对 manifest 仅开放已配置 Web 来源的跨域读取。HTML 使用默认拒绝的 CSP，开放该版本的两份脚本与 CSS，禁止连接和表单提交，并将嵌入来源限定为 Web。Runtime 将已配置的 Web origin 写入响应 HTML 的 meta 元素，Shell 以该来源为消息目标。页面给 iframe 加 `sandbox="allow-scripts"`，同时检查消息来源窗口、沙箱来源、会话值和消息结构。
 - Shell 管理 Canvas、键盘与指针输入、时间步和绘图。它向 Play 通知就绪、失败和游戏结束。Play 对加载设超时，提供重试、重开和返回首页。Runtime 日志记录成功、缺失或读取失败的对象键，请求与证据可按版本路径关联。
 
-## 后续阶段设计
+## P2 · 账号与任务
 
-P2 增加邮箱密码和 HttpOnly 会话、素材所有权、generation_jobs、agent_events 及 PostgreSQL 租约 Worker。Create 首次提交后保留任务 ID，刷新后恢复轮询。Worker 以领取标记约束结果提交，过期任务可重新领取或进入终态。
+- 邮箱规范化后唯一。密码用随机盐和 scrypt 派生。服务端在 PostgreSQL 存储会话凭证的 SHA-256 摘要，使用 7 天有效的 HttpOnly、SameSite=Strict Cookie。Web 使用 HTTPS 时设置 Secure。退出删除会话记录。
+- 上传 API 只接受单张 PNG、JPEG 或 WebP，完整解码并重新编码，限制 5 MiB 与 4096 像素边长。素材写入私有桶的 `uploads/{userId}/{assetId}.{ext}`。数据库记录归属、媒体类型、尺寸、长度及摘要。任务事务创建草稿游戏，外键约束任务、作者和素材归属。
+- Worker 用 `FOR UPDATE SKIP LOCKED` 领取任务。租约为 30 秒，每 10 秒续约，最多领取 3 次。进度、终态与对应事件原子提交，写入需匹配当前领取标记和未过期租约。Create 保留 URL 中的任务 ID，每 1.5 秒轮询，在终态停止。
+- P2 Worker 从私有桶读回素材并核对长度和摘要，记录真实的领取、输入检查和重领事件。生成阶段返回 `GENERATION_NOT_AVAILABLE`，素材读取失败返回 `ASSET_UNAVAILABLE`。
+
+## 后续阶段设计
 
 P3 接入 Planner 与 Coder 的独立 Responses API 调用。Planner 输出经 Zod 校验的设计工件，Coder 使用该工件生成 `game.js`。Acorn Validator 校验生成代码并返回结构化错误，最多两次修复。打包后校验对象可读，再事务提交版本和任务。预览使用限定版本及有效期的地址，发布事务更新公开版本指针。
 

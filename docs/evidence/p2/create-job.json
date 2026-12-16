@@ -1,0 +1,43 @@
+{
+  "jobId": "e80a716a-4cb4-4994-ab00-09b0f2f49cd8",
+  "prompt": "移动篮子接住星星，30 秒内收集 10 颗。",
+  "assetId": "a0c3c6a6-93e4-427b-b69f-db02d743a2f9",
+  "status": "failed",
+  "step": "planning",
+  "attempts": 1,
+  "events": [
+    {
+      "attempt": 1,
+      "agent": "Worker",
+      "step": "checking_input",
+      "type": "claimed",
+      "summary": "Worker 已领取，开始检查任务输入。",
+      "durationMs": null,
+      "at": "2026-12-16T17:18:41.756Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Worker",
+      "step": "checking_input",
+      "type": "completed",
+      "summary": "已从对象存储读取图片并核对校验摘要。",
+      "durationMs": 20,
+      "at": "2026-12-16T17:18:41.786Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Worker",
+      "step": "planning",
+      "type": "unavailable",
+      "summary": "输入检查已完成，生成阶段将在 P3 开放。",
+      "durationMs": null,
+      "at": "2026-12-16T17:18:41.788Z"
+    }
+  ],
+  "result": null,
+  "error": {
+    "code": "GENERATION_NOT_AVAILABLE",
+    "step": "planning",
+    "message": "输入检查已完成，游戏生成将在下一阶段开放。"
+  }
+}

@@ -48,3 +48,33 @@ h2 { margin-bottom: 8px; font-size: 1.45rem; }
 button { background: #ddcaff; color: #241835; border: 0; border-radius: 7px; padding: 8px 13px; cursor: pointer; font-weight: 650; }
 button:hover { background: #efe3ff; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
+
+.account-nav { display: flex; align-items: center; gap: 1rem; margin-left: auto; }
+.account-name { max-width: 10rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-layout { display: grid; place-items: start center; }
+.account-panel { width: min(100%, 28rem); }
+.create-panel { width: min(100%, 44rem); }
+.creator-form { display: grid; gap: 1rem; margin-bottom: 1.25rem; }
+.creator-form label { display: grid; gap: 0.4rem; }
+.creator-form input, .creator-form textarea {
+  width: 100%;
+  background: #171e31;
+  color: #f1f5ff;
+  border: 1px solid #515d76;
+  border-radius: 0.6rem;
+  padding: 0.68rem 0.8rem;
+  font: inherit;
+}
+.creator-form textarea { resize: vertical; }
+.creator-form button { justify-self: start; }
+.composer { border: 1px solid #36415a; border-radius: 0.9rem; padding: 1rem; background: #12192a; }
+.job-progress { display: grid; gap: 0.75rem; margin-bottom: 1rem; }
+.chat-message { justify-self: end; margin: 0; padding: 0.75rem 1rem; border-radius: 1rem 1rem 0.25rem 1rem;
+  background: #292950; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 85%; }
+.job-details { background: #171e31; border-radius: 0.75rem; padding: 0.8rem 1rem; overflow-wrap: anywhere; }
+.job-details p { margin: 0.25rem 0; }
+.job-id { color: #bac3da; font-size: 0.81rem; }
+.job-events { margin: 0.6rem 0; padding-left: 1.25rem; }
+.job-events span { color: #bdb5ff; }
+.form-error { color: #ffb4bb; }
+@media (max-width: 32rem) { .account-name { display: none; } }
