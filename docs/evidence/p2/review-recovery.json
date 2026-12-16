@@ -1,0 +1,23 @@
+{
+  "jobId": "54e24105-4800-4a71-9cbf-19e20a2b44b1",
+  "pendingAndRunningReload": true,
+  "killedWorkerExit": 137,
+  "renewedLease": true,
+  "terminalPolls": 0,
+  "attempts": 2,
+  "recoveryEvents": [
+    "claimed",
+    "reclaimed",
+    "completed",
+    "unavailable"
+  ],
+  "storageScopeAndDraftVisibility": true,
+  "missingAsset": "ASSET_UNAVAILABLE",
+  "unavailableStorage": "ASSET_UPLOAD_FAILED",
+  "interruptedEvents": [
+    "claimed",
+    "reclaimed",
+    "failed"
+  ],
+  "expiredSessionDenied": true
+}

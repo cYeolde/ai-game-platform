@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { assetResponse, imageMediaTypes, jobAccepted, jobResponse, maxImageBytes } from '../../../packages/contracts/src/create.js';
+import { assetResponse, imageMediaTypes, jobAccepted, jobInput, jobResponse, maxImageBytes } from '../../../packages/contracts/src/create.js';
 import type { GenerationJob } from '../../../packages/contracts/src/create.js';
 import { ApiError, displayError, jsonPost, requestApi } from './http.js';
 
@@ -23,6 +23,8 @@ export function Create({ onSessionExpired }: { onSessionExpired: () => void }) {
     setSubmitError('');
     setSubmitting(true);
     try {
+      const draft = jobInput.safeParse({ prompt: input.get('prompt') });
+      if (!draft.success) throw new ApiError(400, '请输入 1–4000 个字符的有效游戏创意。');
       let assetId: string | undefined;
       if (image instanceof File && image.name) {
         if (image.size > maxImageBytes) throw new ApiError(413, '图片不能超过 5 MiB。');
@@ -30,7 +32,7 @@ export function Create({ onSessionExpired }: { onSessionExpired: () => void }) {
         body.append('image', image);
         assetId = assetResponse.parse(await requestApi('/api/assets', { method: 'POST', body })).assetId;
       }
-      const response = await requestApi('/api/jobs', jsonPost({ prompt: input.get('prompt'), assetId }));
+      const response = await requestApi('/api/jobs', jsonPost({ prompt: draft.data.prompt, assetId }));
       form.reset();
       setParams({ job: jobAccepted.parse(response).jobId });
     } catch (error) {

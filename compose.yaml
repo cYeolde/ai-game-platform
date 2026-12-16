@@ -78,6 +78,10 @@ services:
       MINIO_ROOT_PASSWORD: ${S3_SECRET_ACCESS_KEY:-example-minio-password}
       S3_RUNTIME_ACCESS_KEY_ID: ${S3_RUNTIME_ACCESS_KEY_ID:-example-runtime-user}
       S3_RUNTIME_SECRET_ACCESS_KEY: ${S3_RUNTIME_SECRET_ACCESS_KEY:-example-runtime-password}
+      S3_UPLOAD_ACCESS_KEY_ID: ${S3_UPLOAD_ACCESS_KEY_ID:-example-upload-user}
+      S3_UPLOAD_SECRET_ACCESS_KEY: ${S3_UPLOAD_SECRET_ACCESS_KEY:-example-upload-password}
+      S3_WORKER_ACCESS_KEY_ID: ${S3_WORKER_ACCESS_KEY_ID:-example-worker-user}
+      S3_WORKER_SECRET_ACCESS_KEY: ${S3_WORKER_SECRET_ACCESS_KEY:-example-worker-password}
     depends_on:
       init:
         condition: service_completed_successfully
@@ -87,10 +91,10 @@ services:
     command: ["npm", "run", "start:api"]
     environment:
       <<: [*database, *storage, *origins]
-      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-example-minio-user}
-      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-example-minio-password}
+      S3_ACCESS_KEY_ID: ${S3_UPLOAD_ACCESS_KEY_ID:-example-upload-user}
+      S3_SECRET_ACCESS_KEY: ${S3_UPLOAD_SECRET_ACCESS_KEY:-example-upload-password}
     depends_on:
-      init:
+      minio-runtime-access:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
@@ -103,10 +107,10 @@ services:
     command: ["npm", "run", "start:worker"]
     environment:
       <<: [*database, *storage]
-      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-example-minio-user}
-      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-example-minio-password}
+      S3_ACCESS_KEY_ID: ${S3_WORKER_ACCESS_KEY_ID:-example-worker-user}
+      S3_SECRET_ACCESS_KEY: ${S3_WORKER_SECRET_ACCESS_KEY:-example-worker-password}
     depends_on:
-      init:
+      minio-runtime-access:
         condition: service_completed_successfully
 
   runtime:

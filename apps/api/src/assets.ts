@@ -43,9 +43,14 @@ export async function registerAssets(
     const key = `uploads/${user.id}/${assetId}.${format}`;
     const sha256 = createHash('sha256').update(object.data).digest('hex');
 
-    await storage.client.send(new PutObjectCommand({
-      Bucket: storage.bucket, Key: key, ContentType: mediaType, Body: object.data,
-    }), { abortSignal: AbortSignal.timeout(15_000) });
+    try {
+      await storage.client.send(new PutObjectCommand({
+        Bucket: storage.bucket, Key: key, ContentType: mediaType, Body: object.data,
+      }), { abortSignal: AbortSignal.timeout(15_000) });
+    } catch {
+      request.log.warn({ assetId, objectKey: key }, 'Asset upload could not be confirmed');
+      throw new RequestError(503, 'ASSET_UPLOAD_FAILED', '暂时无法保存图片，请稍后重试。');
+    }
     const values = [assetId, user.id, key, mediaType, object.data.length, object.info.width, object.info.height, sha256];
     try {
       await database.query(`

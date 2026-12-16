@@ -32,3 +32,31 @@ docker compose exec -T api node --input-type=module - < scripts/verify-job-lease
 ```
 
 用自定义端口复跑时，令 Compose 暴露的宿主端口与 `WEB_ORIGIN` 和 `RUNTIME_ORIGIN` 一致，再为 Playwright 设置相应的 `PLAYWRIGHT_BASE_URL` 和 `PLAYWRIGHT_RUNTIME_ORIGIN`。本次使用 `PLAYWRIGHT_CHANNEL=chrome`。
+
+## P2 复核
+
+新增 Playwright 用例覆盖非法文本、空白创意、异常任务/素材 ID、图片类型伪装、截断、超宽、重复文件以及 Nginx 请求大小上限。PNG、JPEG、WebP 均由真实 API 入桶，Worker 下载后完成摘要核对。测试覆盖素材和任务的账号隔离、会话撤销和请求来源拒绝。
+
+[故障恢复脚本](../../../scripts/verify-p2-recovery.mjs)使用真实 Chrome、PostgreSQL 和 MinIO。脚本暂停 MinIO、强制停止并启动运行中的 Worker，验证排队中、运行中和终态刷新，以及终态后停止轮询。它还验证数据库和公开 API 的草稿隔离、素材身份的对象范围、素材对象缺失、MinIO 停机与恢复、过期会话和跨服务权限。测试只操作专用项目 `game-p2-review` 和其中由测试创建的任务。
+
+下列命令使用备用端口保留默认项目。安装 Playwright Chromium 或在本机已有 Chrome 时设置 `PLAYWRIGHT_CHANNEL=chrome`。
+
+```sh
+cat > /tmp/game-p2-review-ports.yaml <<'YAML'
+services:
+  web:
+    ports: !override
+      - "127.0.0.1:15173:5173"
+  runtime:
+    ports: !override
+      - "127.0.0.1:18081:8081"
+YAML
+export WEB_ORIGIN=http://localhost:15173 RUNTIME_ORIGIN=http://127.0.0.1:18081
+export PLAYWRIGHT_BASE_URL="$WEB_ORIGIN" PLAYWRIGHT_RUNTIME_ORIGIN="$RUNTIME_ORIGIN"
+docker compose -p game-p2-review -f compose.yaml -f /tmp/game-p2-review-ports.yaml up --build -d
+npm run test:e2e
+docker compose -p game-p2-review -f compose.yaml -f /tmp/game-p2-review-ports.yaml exec -T api node --input-type=module - < scripts/verify-job-leases.mjs
+node scripts/verify-p2-recovery.mjs /tmp/game-p2-review-ports.yaml
+```
+
+复跑结果为 Vitest 3 项、Playwright 6 项、真实数据库租约验证及独立故障恢复脚本全部通过。故障恢复中，运行中的 Worker 退出码为 137，同一任务在第 2 次领取后结束，终态观测到 0 次额外轮询。MinIO 中断时，Worker 保持可重领状态。恢复后重领，并区分出确实已删除的对象。[复核脚本输出](review-recovery.json)

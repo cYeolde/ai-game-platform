@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import { GetObjectCommand } from '@aws-sdk/client-s3';
+import { GetObjectCommand, S3ServiceException } from '@aws-sdk/client-s3';
 import { connectDatabase, connectStorage } from '../../../packages/platform/src/config.js';
 import { claimJob, recordProgress, renewLease } from './queue.js';
 import type { Claim } from './queue.js';
@@ -17,15 +17,19 @@ database.on('error', () => console.error('Worker lost an idle database connectio
 type Asset = { object_key: string; media_type: string; byte_size: number; sha256: string };
 
 async function checkAsset(job: Claim, signal: AbortSignal) {
-  if (!job.asset_id) return;
+  if (!job.asset_id) return true;
   const { rows } = await database.query<Asset>(`
     SELECT object_key, media_type, byte_size, sha256 FROM assets WHERE id = $1 AND user_id = $2
   `, [job.asset_id, job.user_id]);
   const asset = rows[0];
-  if (!asset) throw new Error('Asset record missing');
+  if (!asset) return false;
   const timeout = AbortSignal.any([signal, AbortSignal.timeout(20_000)]);
   const object = await storage.client.send(new GetObjectCommand({ Bucket: storage.bucket, Key: asset.object_key }),
-    { abortSignal: timeout });
+    { abortSignal: timeout }).catch((error: unknown) => {
+    if (error instanceof S3ServiceException && error.name === 'NoSuchKey') return null;
+    throw error;
+  });
+  if (!object) return false;
   const body = object.Body;
   if (!body || !('destroy' in body)) throw new Error('Asset stream missing');
 
@@ -33,15 +37,15 @@ async function checkAsset(job: Claim, signal: AbortSignal) {
   timeout.addEventListener('abort', abortRead, { once: true });
   try {
     if (timeout.aborted) throw new Error('Asset read cancelled');
-    if (object.ContentType !== asset.media_type || object.ContentLength !== asset.byte_size) throw new Error('Asset metadata mismatch');
+    if (object.ContentType !== asset.media_type || object.ContentLength !== asset.byte_size) return false;
     const hash = createHash('sha256');
     let bytes = 0;
     for await (const chunk of body) {
       bytes += chunk.length;
-      if (bytes > asset.byte_size) throw new Error('Asset size mismatch');
+      if (bytes > asset.byte_size) return false;
       hash.update(chunk);
     }
-    if (bytes !== asset.byte_size || hash.digest('hex') !== asset.sha256) throw new Error('Asset checksum mismatch');
+    return bytes === asset.byte_size && hash.digest('hex') === asset.sha256;
   } finally {
     timeout.removeEventListener('abort', abortRead);
     body.destroy();
@@ -71,15 +75,18 @@ async function processJob(job: Claim) {
   console.info('Worker claimed job', { jobId: job.id, attempt: job.attempts });
   const started = performance.now();
   try {
-    let assetUnavailable = false;
+    let assetReadable: boolean;
     try {
-      await checkAsset(job, signal);
+      assetReadable = await checkAsset(job, signal);
     } catch {
-      assetUnavailable = true;
+      if (!signal.aborted) {
+        console.warn('Worker input check interrupted, lease will expire', { jobId: job.id, attempt: job.attempts });
+      }
+      return;
     }
     if (signal.aborted) return;
     const durationMs = Math.round(performance.now() - started);
-    if (assetUnavailable) {
+    if (!assetReadable) {
       await recordProgress(database, job, {
         step: 'checking_input', type: 'failed', summary: '无法读取素材或素材校验失败。',
         durationMs, errorCode: 'ASSET_UNAVAILABLE',

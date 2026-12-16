@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
+import sharp from 'sharp';
 import type { APIRequestContext, APIResponse } from '@playwright/test';
-import { assetResponse, jobAccepted, jobResponse, maxImageBytes } from '../../packages/contracts/src/create.js';
+import { assetResponse, jobAccepted, jobResponse, maxImageBytes, maxImageSide } from '../../packages/contracts/src/create.js';
 
 const image = 'db/seeds/star-catcher/cover.png';
 
@@ -109,6 +110,10 @@ test('assets and jobs enforce access, input limits, and account boundaries', asy
     expect(accepted.status()).toBe(202);
     const { jobId } = jobAccepted.parse(await accepted.json());
     await expectCode(await other.get('/api/jobs/' + jobId), 404, 'JOB_NOT_FOUND');
+    await expectCode(await request.get('/api/jobs/' + jobId), 401, 'AUTH_REQUIRED');
+    await expectCode(await owner.post('/api/auth/logout', { headers: { 'Sec-Fetch-Site': 'cross-site' } }),
+      403, 'ORIGIN_FORBIDDEN');
+    expect((await owner.get('/api/jobs/' + jobId)).status()).toBe(200);
     const withoutImage = await owner.post('/api/jobs', { data: { prompt } });
     expect(withoutImage.status()).toBe(202);
     const noImageId = jobAccepted.parse(await withoutImage.json()).jobId;
@@ -116,5 +121,77 @@ test('assets and jobs enforce access, input limits, and account boundaries', asy
       .toBe('GENERATION_NOT_AVAILABLE');
   } finally {
     await Promise.all([owner.dispose(), other.dispose()]);
+  }
+});
+
+test('invalid text is rejected before writing a draft or uploading its image', async ({ page }) => {
+  const account = credentials();
+  await expectCode(await page.request.post('/api/auth/register', {
+    data: { ...account, displayName: '坏\u0000昵称' },
+  }), 400, 'INVALID_REGISTRATION');
+  await expectCode(await page.request.post('/api/auth/register', {
+    data: { ...account, email: 'invalid', password: 'short' },
+  }), 400, 'INVALID_REGISTRATION');
+  expect((await page.request.post('/api/auth/register', { data: account })).status()).toBe(201);
+  expect(await (await page.request.get('/api/auth/session')).json()).toMatchObject({ user: { email: account.email } });
+  for (const data of [
+    { prompt: '   ' }, { prompt: 'x'.repeat(4001) }, { prompt: '文本\u0000' }, { prompt: '文本\ud800' },
+    { prompt: '有效内容', assetId: 'invalid' }, { prompt: '有效内容', status: 'succeeded' },
+  ]) {
+    await expectCode(await page.request.post('/api/jobs', { data }), 400, 'INVALID_JOB');
+  }
+  await expectCode(await page.request.post('/api/jobs', { data: { prompt: '有效内容', assetId: randomUUID() } }),
+    404, 'ASSET_NOT_FOUND');
+  await expectCode(await page.request.get('/api/jobs/bad-id'), 404, 'JOB_NOT_FOUND');
+  await expectCode(await page.request.get('/api/jobs/' + randomUUID()), 404, 'JOB_NOT_FOUND');
+
+  const mutations: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST') mutations.push(new URL(request.url()).pathname);
+  });
+  await page.goto('/create');
+  await page.getByLabel('游戏创意').fill('   ');
+  await page.getByLabel('附图').setInputFiles(image);
+  await page.getByRole('button', { name: '提交创意' }).click();
+  await expect(page.getByRole('alert')).toHaveText('请输入 1–4000 个字符的有效游戏创意。');
+  expect(mutations).toEqual([]);
+});
+
+test('real image upload validates byte format, decoded dimensions and multipart shape', async ({ request }) => {
+  await createAccount(request);
+  const png = await readFile(image);
+  const jpeg = await sharp(png).jpeg().toBuffer();
+  const webp = await sharp(png).webp().toBuffer();
+  const tooWide = await sharp({
+    create: { width: maxImageSide + 1, height: 1, channels: 3, background: '#000' },
+  }).png().toBuffer();
+  const payload = (buffer: Buffer, mimeType = 'image/png') => ({ name: 'image', mimeType, buffer });
+
+  for (const file of [payload(jpeg), payload(tooWide), payload(png.subarray(0, 128)), payload(png, 'image/svg+xml')]) {
+    await expectCode(await request.post('/api/assets', { multipart: { image: file } }), 415, 'INVALID_IMAGE');
+  }
+  await expectCode(await request.post('/api/assets', { data: {} }), 400, 'IMAGE_REQUIRED');
+  await expectCode(await request.post('/api/assets', { multipart: { other: payload(png) } }), 400, 'IMAGE_REQUIRED');
+  const duplicate = new FormData();
+  for (const buffer of [png, png]) duplicate.append('image', new Blob([Uint8Array.from(buffer)], { type: 'image/png' }), 'image.png');
+  await expectCode(await request.post('/api/assets', { multipart: duplicate }), 413, 'PAYLOAD_TOO_LARGE');
+  const beyondProxyLimit = Buffer.alloc(6 * 1024 * 1024 + 1);
+  await expectCode(await request.post('/api/assets', { multipart: { image: payload(beyondProxyLimit) } }),
+    413, 'PAYLOAD_TOO_LARGE');
+
+  for (const file of [payload(jpeg, 'image/jpeg'), payload(webp, 'image/webp')]) {
+    const response = await request.post('/api/assets', { multipart: { image: file } });
+    expect(response.status()).toBe(201);
+    const { assetId } = assetResponse.parse(await response.json());
+    const accepted = await request.post('/api/jobs', { data: { prompt: '验证上传图片的读取', assetId } });
+    expect(accepted.status()).toBe(202);
+    const { jobId } = jobAccepted.parse(await accepted.json());
+    await expect.poll(async () => {
+      const result = await request.get('/api/jobs/' + jobId);
+      expect(result.status()).toBe(200);
+      return jobResponse.parse(await result.json());
+    }).toMatchObject({ assetId, error: { code: 'GENERATION_NOT_AVAILABLE' }, events: [
+      { type: 'claimed' }, { type: 'completed', summary: '已从对象存储读取图片并核对校验摘要。' }, { type: 'unavailable' },
+    ] });
   }
 });

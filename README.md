@@ -22,7 +22,7 @@ docker compose ps -a
 
 Compose 默认值可直接用于本地演示。`POSTGRES_*` 配置数据库，`S3_*` 配置 S3 客户端与本地 MinIO，`WEB_ORIGIN` 和 `RUNTIME_ORIGIN` 配置浏览器来源。两处来源使用不同主机名。会话使用数据库中的随机凭证摘要。模型变量为 P3 预留。
 
-`S3_ACCESS_KEY_ID` 和 `S3_SECRET_ACCESS_KEY` 用于桶和样例初始化，也供 API 写入及 Worker 读取创作者素材。`S3_RUNTIME_ACCESS_KEY_ID` 和 `S3_RUNTIME_SECRET_ACCESS_KEY` 为独立的 Runtime 只读身份。本地 `minio-runtime-access` 服务自动配置权限。使用外部 S3 兼容端点时，设置 `MINIO_PROVISION_RUNTIME=false`，在提供方创建 Runtime 只读身份并填入对应凭证。
+`S3_ACCESS_KEY_ID` 和 `S3_SECRET_ACCESS_KEY` 用于初始化。API 使用 `S3_UPLOAD_*` 写入和清理 `uploads/*`，Worker 使用 `S3_WORKER_*` 读取素材，Runtime 使用 `S3_RUNTIME_*` 读取 `games/*`。本地 `minio-runtime-access` 服务自动配置三个独立身份。使用外部 S3 兼容端点时，设置 `MINIO_PROVISION_RUNTIME=false`，在提供方创建对应角色并填写凭证。
 
 | 服务 | 访问方式 |
 | --- | --- |

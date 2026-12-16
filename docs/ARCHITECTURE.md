@@ -25,9 +25,9 @@ flowchart LR
 ## P2 · 账号与任务
 
 - 邮箱规范化后唯一。密码用随机盐和 scrypt 派生。服务端在 PostgreSQL 存储会话凭证的 SHA-256 摘要，使用 7 天有效的 HttpOnly、SameSite=Strict Cookie。Web 使用 HTTPS 时设置 Secure。退出删除会话记录。
-- 上传 API 只接受单张 PNG、JPEG 或 WebP，完整解码并重新编码，限制 5 MiB 与 4096 像素边长。素材写入私有桶的 `uploads/{userId}/{assetId}.{ext}`。数据库记录归属、媒体类型、尺寸、长度及摘要。任务事务创建草稿游戏，外键约束任务、作者和素材归属。
+- 上传 API 只接受单张 PNG、JPEG 或 WebP，完整解码并重新编码，限制 5 MiB 与 4096 像素边长。素材写入私有桶的 `uploads/{userId}/{assetId}.{ext}`。数据库记录归属、媒体类型、尺寸、长度及摘要。API 仅可写入和清理素材，Worker 可读素材，Runtime 可读版本包。任务事务创建草稿游戏，外键约束任务、作者和素材归属。
 - Worker 用 `FOR UPDATE SKIP LOCKED` 领取任务。租约为 30 秒，每 10 秒续约，最多领取 3 次。进度、终态与对应事件原子提交，写入需匹配当前领取标记和未过期租约。Create 保留 URL 中的任务 ID，每 1.5 秒轮询，在终态停止。
-- P2 Worker 从私有桶读回素材并核对长度和摘要，记录真实的领取、输入检查和重领事件。生成阶段返回 `GENERATION_NOT_AVAILABLE`，素材读取失败返回 `ASSET_UNAVAILABLE`。
+- P2 Worker 从私有桶读回素材并核对长度和摘要，记录真实的领取、输入检查和重领事件。生成阶段返回 `GENERATION_NOT_AVAILABLE`，素材缺失或完整性检查失败时返回 `ASSET_UNAVAILABLE`。依赖请求中断时，领取在租约到期后可重试。上传请求无法确认时，API 返回 `ASSET_UPLOAD_FAILED`，并记录待核查对象键。
 
 ## 后续阶段设计
 

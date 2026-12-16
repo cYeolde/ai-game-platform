@@ -4,21 +4,23 @@ export const maxImageBytes = 5 * 1024 * 1024;
 export const maxImageSide = 4096;
 export const imageMediaTypes = ['image/png', 'image/jpeg', 'image/webp'] as const;
 
+const validText = (text: string) => !text.includes('\0') && !/[\uD800-\uDFFF]/u.test(text);
+
 export const loginInput = z.object({
   email: z.string().trim().toLowerCase().pipe(z.email().max(254)),
-  password: z.string().min(1).max(128),
+  password: z.string().min(1).max(128).refine(validText),
 }).strict();
 
 export const registerInput = loginInput.extend({
-  displayName: z.string().trim().min(1).max(40),
-  password: z.string().min(8).max(128),
+  displayName: z.string().trim().min(1).max(40).refine(validText),
+  password: z.string().min(8).max(128).refine(validText),
 });
 
 export const sessionResponse = z.object({
   user: z.object({ id: z.uuid(), email: z.string(), displayName: z.string() }).nullable(),
 });
 
-export const jobInput = z.object({ prompt: z.string().trim().min(1).max(4000), assetId: z.uuid().optional() }).strict();
+export const jobInput = z.object({ prompt: z.string().trim().min(1).max(4000).refine(validText), assetId: z.uuid().optional() }).strict();
 export const assetResponse = z.object({ assetId: z.uuid() });
 export const jobAccepted = z.object({ jobId: z.uuid() });
 
