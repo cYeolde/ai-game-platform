@@ -13,13 +13,14 @@ type PublishedGame = {
   author: string;
   published_at: Date;
   cover_key: string;
+  theme_color: string;
   manifest_key: string;
 };
 
 export async function readPublishedGames(database: Pool, slug?: string) {
   const result = await database.query<PublishedGame>(
     `SELECT g.id, v.id AS version_id, g.slug, v.title, v.description, v.instructions,
-            v.tags, u.display_name AS author, g.published_at, v.cover_key, v.manifest_key
+            v.tags, u.display_name AS author, g.published_at, v.cover_key, v.manifest_key, v.theme_color
        FROM games g
        JOIN game_versions v ON v.game_id = g.id AND v.id = g.published_version_id
        JOIN users u ON u.id = g.author_id
@@ -41,6 +42,7 @@ export function toGameCard(game: PublishedGame, runtimeOrigin: string): GameCard
     tags: game.tags,
     author: game.author,
     publishedAt: game.published_at.toISOString(),
+    themeColor: game.theme_color,
     coverUrl: new URL(game.cover_key, runtimeOrigin).href,
   };
 }
@@ -54,5 +56,12 @@ export async function isPublishedVersion(database: Pool, gameId: string, version
         AND g.published_at IS NOT NULL AND v.manifest_key = $3`,
     [gameId, versionId, `${versionPrefix(gameId, versionId)}manifest.json`],
   );
+  return result.rowCount === 1;
+}
+
+export async function isReadyVersion(database: Pool, gameId: string, versionId: string) {
+  const result = await database.query(`
+    SELECT 1 FROM game_versions WHERE game_id = $1 AND id = $2 AND status = 'ready' AND manifest_key = $3
+  `, [gameId, versionId, versionPrefix(gameId, versionId) + 'manifest.json']);
   return result.rowCount === 1;
 }

@@ -45,7 +45,7 @@ function GameTile({ game }: { game: GameCard }) {
   return (
     <article className="game-card">
       <Link className="card-link" to={`/play/${game.slug}`}>
-        <div className="cover">{missingCover
+        <div className="cover" style={{ backgroundColor: game.themeColor }}>{missingCover
           ? <span aria-hidden="true">{game.title}</span>
           : <img src={game.coverUrl} alt="" onError={() => setMissingCover(true)} />}</div>
         <div className="card-content">

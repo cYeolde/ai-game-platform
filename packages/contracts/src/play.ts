@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { themeColorSchema } from './generation.js';
 
 export const gameIdSchema = z.uuid();
 export const slugSchema = z.string().max(100).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
@@ -8,6 +9,14 @@ export const packagePathSchema = z.string().max(240).regex(
 
 export function versionPrefix(gameId: string, versionId: string) {
   return `games/${gameId}/versions/${versionId}/`;
+}
+
+export function previewPrefix(token: string, gameId: string, versionId: string) {
+  return 'preview/' + token + '/' + versionPrefix(gameId, versionId);
+}
+
+export function isPackageFile(path: string) {
+  return /^(?:manifest\.json|index\.html|runtime-shell\.js|game\.js|runtime\.css|cover\.(?:png|jpe?g|webp|svg)|assets\/[a-zA-Z0-9_-]+\.(?:png|jpe?g|webp))$/.test(path);
 }
 
 export function objectContentType(path: string) {
@@ -49,6 +58,7 @@ export const gameCardSchema = z.strictObject({
   tags: z.array(z.string()),
   author: z.string(),
   publishedAt: z.iso.datetime(),
+  themeColor: themeColorSchema,
   coverUrl: z.url({ protocol: /^https?$/ }),
 });
 export type GameCard = z.infer<typeof gameCardSchema>;

@@ -47,14 +47,15 @@ test('creator registers, resumes a real job, signs out, and logs in again', asyn
   const { jobId } = jobAccepted.parse(await response.json());
   await expect(page).toHaveURL(new RegExp(`/create\\?job=${jobId}$`));
   await expect(page.getByText('已从对象存储读取图片并核对校验摘要。')).toBeVisible();
-  await expect(page.getByText('输入检查已完成，游戏生成将在下一阶段开放。')).toBeVisible();
   await page.reload();
   await expect(page.getByText(prompt, { exact: true })).toBeVisible();
-  await expect(page.getByRole('list', { name: '任务日志' }).getByRole('listitem')).toHaveCount(3);
+  await expect(page.getByRole('list', { name: '任务日志' })).toContainText('已从对象存储读取图片并核对校验摘要。');
   await page.screenshot({ path: testInfo.outputPath('create-job.png') });
   const job = jobResponse.parse(await (await page.request.get('/api/jobs/' + jobId)).json());
-  expect(job).toMatchObject({ status: 'failed', step: 'planning', attempts: 1, result: null,
-    error: { code: 'GENERATION_NOT_AVAILABLE' } });
+  expect(job).toMatchObject({ attempts: 1, jobId });
+  expect(job.events).toEqual(expect.arrayContaining([
+    expect.objectContaining({ type: 'completed', step: 'checking_input' }),
+  ]));
   await writeFile(testInfo.outputPath('create-job.json'), JSON.stringify(job, null, 2) + '\n');
 
   await page.getByRole('button', { name: '退出登录' }).click();
@@ -117,8 +118,8 @@ test('assets and jobs enforce access, input limits, and account boundaries', asy
     const withoutImage = await owner.post('/api/jobs', { data: { prompt } });
     expect(withoutImage.status()).toBe(202);
     const noImageId = jobAccepted.parse(await withoutImage.json()).jobId;
-    await expect.poll(async () => jobResponse.parse(await (await owner.get('/api/jobs/' + noImageId)).json()).error?.code)
-      .toBe('GENERATION_NOT_AVAILABLE');
+    await expect.poll(async () => jobResponse.parse(await (await owner.get('/api/jobs/' + noImageId)).json())
+      .events.some((event) => event.step === 'checking_input' && event.type === 'completed')).toBe(true);
   } finally {
     await Promise.all([owner.dispose(), other.dispose()]);
   }
@@ -190,8 +191,8 @@ test('real image upload validates byte format, decoded dimensions and multipart 
       const result = await request.get('/api/jobs/' + jobId);
       expect(result.status()).toBe(200);
       return jobResponse.parse(await result.json());
-    }).toMatchObject({ assetId, error: { code: 'GENERATION_NOT_AVAILABLE' }, events: [
-      { type: 'claimed' }, { type: 'completed', summary: '已从对象存储读取图片并核对校验摘要。' }, { type: 'unavailable' },
-    ] });
+    }).toMatchObject({ assetId, events: expect.arrayContaining([
+      { type: 'claimed' }, { type: 'completed', summary: '已从对象存储读取图片并核对校验摘要。' },
+    ].map((event) => expect.objectContaining(event))) });
   }
 });

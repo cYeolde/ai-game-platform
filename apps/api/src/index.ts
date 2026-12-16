@@ -6,6 +6,7 @@ import { readPublishedGames, toGameCard } from '../../../packages/platform/src/p
 
 import { registerAssets } from './assets.js';
 import { registerAuth } from './auth.js';
+import { registerGameMutations } from './games.js';
 import { registerJobs } from './jobs.js';
 import { RequestError } from './request-errors.js';
 
@@ -61,6 +62,7 @@ api.get<{ Params: { slug: string } }>('/api/games/:slug', async (request, reply)
 
 registerAuth(api, database, web);
 registerJobs(api, database, web);
+registerGameMutations(api, database, web, runtime);
 await registerAssets(api, database, storage, web);
 
 api.addHook('onClose', async () => {

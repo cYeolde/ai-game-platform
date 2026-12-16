@@ -1,0 +1,37 @@
+{
+  "parallelClaims": 1,
+  "staleWritesRejected": true,
+  "final": {
+    "status": "failed",
+    "attempts": 3,
+    "error_code": "WORKER_RETRY_EXHAUSTED",
+    "lease_cleared": true,
+    "claim_cleared": true
+  },
+  "events": [
+    {
+      "attempt": 1,
+      "event_type": "claimed"
+    },
+    {
+      "attempt": 2,
+      "event_type": "reclaimed"
+    },
+    {
+      "attempt": 3,
+      "event_type": "reclaimed"
+    },
+    {
+      "attempt": 3,
+      "event_type": "failed"
+    }
+  ],
+  "repairReservationsSurviveReclaim": true,
+  "unpublishedAtomicVersion": {
+    "result_version_id": "9d8b2505-f03e-4b3f-88c2-92de65977e6e",
+    "status": "succeeded",
+    "published_version_id": null,
+    "versions": 1,
+    "package_attempts": 2
+  }
+}

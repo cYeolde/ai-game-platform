@@ -1,6 +1,7 @@
 export async function readJson(url: string, signal: AbortSignal): Promise<unknown> {
   const response = await fetch(url, {
     credentials: 'omit',
+    redirect: 'error',
     signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
   });
   if (!response.ok) throw new Error('Request failed');
@@ -8,7 +9,7 @@ export async function readJson(url: string, signal: AbortSignal): Promise<unknow
 }
 
 export class ApiError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(readonly status: number, message: string, readonly requestId?: string) {
     super(message);
   }
 }
@@ -22,7 +23,8 @@ export async function requestApi(url: string, options: RequestInit = {}): Promis
   });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
-    throw new ApiError(response.status, typeof body?.message === 'string' ? body.message : '请求失败，请重试。');
+    throw new ApiError(response.status, typeof body?.message === 'string' ? body.message : '请求失败，请重试。',
+      typeof body?.requestId === 'string' ? body.requestId : undefined);
   }
   return response.status === 204 ? null : response.json();
 }

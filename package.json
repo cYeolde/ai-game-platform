@@ -15,6 +15,7 @@
     "test": "vitest run",
     "build": "tsc && npm run build --workspace @game/web",
     "init": "node dist/scripts/init.js",
+    "revoke-version": "node dist/scripts/revoke-version.js",
     "start:api": "node dist/apps/api/src/index.js",
     "start:worker": "node dist/apps/worker/src/index.js",
     "start:runtime": "node dist/apps/runtime/src/index.js",

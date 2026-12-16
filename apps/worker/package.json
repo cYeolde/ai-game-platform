@@ -1,5 +1,8 @@
 {
   "name": "@game/worker",
   "private": true,
-  "type": "module"
+  "type": "module",
+  "dependencies": {
+    "acorn": "^8.19.2"
+  }
 }

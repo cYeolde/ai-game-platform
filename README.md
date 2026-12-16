@@ -1,6 +1,6 @@
 # AI 互动游戏平台
 
-AI Agent 工程师面试作业仓库。当前 Demo 可在本地以访客身份从首页打开《星星接力》，在独立运行域加载并游玩。创作者可注册、提交带可选图片的任务，并查看 Worker 检查进度。
+AI Agent 工程师面试作业仓库。当前 Demo 可在本地以访客身份从首页打开《星星接力》，在独立运行域加载并游玩。创作者可注册、提交带可选图片的创意，查看 Planner 与 Coder 的生成进度，预览后主动发布游戏。
 
 - [面试作业](面试作业.md)
 - [项目规格与阶段进度](docs/SPEC.md)
@@ -8,6 +8,7 @@ AI Agent 工程师面试作业仓库。当前 Demo 可在本地以访客身份�
 - [AI 协作记录](docs/AI_COLLABORATION_LOG.md)
 - [P1 验收证据](docs/evidence/p1/README.md)
 - [P2 验收证据](docs/evidence/p2/README.md)
+- [P3 真实生成、发布与联调证据](docs/evidence/p3/README.md)
 
 ## 本地启动
 
@@ -20,9 +21,14 @@ docker compose up --build -d
 docker compose ps -a
 ```
 
-Compose 默认值可直接用于本地演示。`POSTGRES_*` 配置数据库，`S3_*` 配置 S3 客户端与本地 MinIO，`WEB_ORIGIN` 和 `RUNTIME_ORIGIN` 配置浏览器来源。两处来源使用不同主机名。会话使用数据库中的随机凭证摘要。模型变量为 P3 预留。
+Compose 默认值可直接用于本地演示。`POSTGRES_*` 配置数据库，`S3_*` 配置 S3 客户端与本地 MinIO，`WEB_ORIGIN` 和 `RUNTIME_ORIGIN` 配置浏览器来源。两处来源使用不同主机名。会话使用数据库中的随机凭证摘要。示例游戏可直接游玩。要执行 Create 生成与预览，在本地 `.env` 或 Compose 的进程环境设置以下变量。
 
-`S3_ACCESS_KEY_ID` 和 `S3_SECRET_ACCESS_KEY` 用于初始化。API 使用 `S3_UPLOAD_*` 写入和清理 `uploads/*`，Worker 使用 `S3_WORKER_*` 读取素材，Runtime 使用 `S3_RUNTIME_*` 读取 `games/*`。本地 `minio-runtime-access` 服务自动配置三个独立身份。使用外部 S3 兼容端点时，设置 `MINIO_PROVISION_RUNTIME=false`，在提供方创建对应角色并填写凭证。
+- `OPENAI_API_KEY`、`OPENAI_BASE_URL` 和 `OPENAI_MODEL` 供 Worker 调用 Responses。使用可用的网关、密钥和模型名。
+- `PREVIEW_SIGNING_KEY` 供 API 与 Runtime 签发和验证预览凭证。用 `openssl rand -hex 32` 生成 32 字节随机密钥。
+
+配置后运行 `docker compose up --build -d`。
+
+`S3_ACCESS_KEY_ID` 和 `S3_SECRET_ACCESS_KEY` 用于初始化。API 使用 `S3_UPLOAD_*` 写入和清理 `uploads/*`，Worker 使用 `S3_WORKER_*` 读取素材并写入和回读 `games/*`，Runtime 使用 `S3_RUNTIME_*` 读取 `games/*`。本地 `minio-runtime-access` 服务自动配置三个独立身份。使用外部 S3 兼容端点时，设置 `MINIO_PROVISION_RUNTIME=false`，在提供方创建对应角色并填写凭证。
 
 | 服务 | 访问方式 |
 | --- | --- |
@@ -58,4 +64,12 @@ Playwright 默认连接已启动的 Compose 环境。可用 `PLAYWRIGHT_CHANNEL=
 
 Web 采用 React、Vite 和 TypeScript，由 Nginx 提供静态页面及同源 API 代理。API 与 Runtime 使用 Fastify、Zod 和 PostgreSQL，Runtime 通过 AWS S3 SDK 访问 MinIO。Canvas Shell 通过受限绘图接口承载游戏脚本。
 
-打开 [Create](http://localhost:5173/create)，注册后输入游戏创意，可附一张最大 5 MiB 的 PNG、JPEG 或 WebP 图片。提交后可刷新当前任务地址查看留存的状态和日志。P2 会真的读取素材并核对摘要，完成输入检查后提示生成将在 P3 开放。
+打开 [Create](http://localhost:5173/create)，注册后输入游戏创意，可附一张最大 5 MiB 的 PNG、JPEG 或 WebP 图片。提交后可刷新当前任务地址查看留存的状态和日志。Worker 会从私有桶读回图片并核对摘要。Planner 接收创意、素材元信息和最长边 768 像素的 WebP 缩略图。Coder 根据规划和素材 ID 编写游戏脚本。游戏就绪后，从 Create 打开预览并实际操作，再发布到 Home。公开游戏包包含实际使用的图片。
+
+维护者可按明确的游戏和版本 ID 下架已发布包。撤下原因会存入版本记录。
+
+```sh
+docker compose exec -T api npm run revoke-version -- GAME_ID VERSION_ID "下架原因"
+```
+
+[P3 验收记录](docs/evidence/p3/README.md)记录浏览器联调、失败用例和真实模型复跑步骤。

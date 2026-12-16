@@ -91,6 +91,7 @@ services:
     command: ["npm", "run", "start:api"]
     environment:
       <<: [*database, *storage, *origins]
+      PREVIEW_SIGNING_KEY: ${PREVIEW_SIGNING_KEY:-}
       S3_ACCESS_KEY_ID: ${S3_UPLOAD_ACCESS_KEY_ID:-example-upload-user}
       S3_SECRET_ACCESS_KEY: ${S3_UPLOAD_SECRET_ACCESS_KEY:-example-upload-password}
     depends_on:
@@ -107,6 +108,9 @@ services:
     command: ["npm", "run", "start:worker"]
     environment:
       <<: [*database, *storage]
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6.2-sol}
       S3_ACCESS_KEY_ID: ${S3_WORKER_ACCESS_KEY_ID:-example-worker-user}
       S3_SECRET_ACCESS_KEY: ${S3_WORKER_SECRET_ACCESS_KEY:-example-worker-password}
     depends_on:
@@ -118,6 +122,7 @@ services:
     command: ["npm", "run", "start:runtime"]
     environment:
       <<: [*database, *storage, *origins]
+      PREVIEW_SIGNING_KEY: ${PREVIEW_SIGNING_KEY:-}
       S3_ACCESS_KEY_ID: ${S3_RUNTIME_ACCESS_KEY_ID:-example-runtime-user}
       S3_SECRET_ACCESS_KEY: ${S3_RUNTIME_SECRET_ACCESS_KEY:-example-runtime-password}
     ports:

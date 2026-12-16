@@ -1,0 +1,207 @@
+{
+  "model": "test Responses fixture",
+  "jobId": "fc08bea1-7f62-464f-a4d1-8d2a22f3569d",
+  "gameId": "77d67c75-d469-494b-8d74-cd8104fa0744",
+  "versionId": "d2d93299-a6a0-4eaf-9737-a03b1fd959a0",
+  "assetId": "52ee6125-752d-4ff1-a462-3b8643b1bb9d",
+  "status": "succeeded",
+  "attempts": 1,
+  "events": [
+    {
+      "attempt": 1,
+      "agent": "Worker",
+      "step": "checking_input",
+      "type": "claimed",
+      "summary": "Worker 已领取，开始检查任务输入。",
+      "durationMs": null,
+      "at": "2026-12-16T19:17:53.082Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Worker",
+      "step": "checking_input",
+      "type": "completed",
+      "summary": "已从对象存储读取图片并核对校验摘要。",
+      "durationMs": 24,
+      "at": "2026-12-16T19:17:53.113Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Planner",
+      "step": "planning",
+      "type": "started",
+      "summary": "测试模型替身 · 正在结合创意与图片缩略图制定游戏规划。",
+      "durationMs": null,
+      "at": "2026-12-16T19:17:53.115Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Planner",
+      "step": "planning",
+      "type": "completed",
+      "summary": "已保存玩法、胜负条件和图像用途。",
+      "durationMs": 28,
+      "at": "2026-12-16T19:17:53.166Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Coder",
+      "step": "coding",
+      "type": "started",
+      "summary": "正在根据已保存的规划生成游戏脚本。",
+      "durationMs": null,
+      "at": "2026-12-16T19:17:53.168Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Coder",
+      "step": "coding",
+      "type": "completed",
+      "summary": "已收到完整候选脚本。",
+      "durationMs": 2,
+      "at": "2026-12-16T19:17:53.175Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Validator",
+      "step": "validating",
+      "type": "rejected",
+      "summary": "脚本未通过校验，已记录诊断。",
+      "durationMs": null,
+      "at": "2026-12-16T19:17:53.175Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Coder",
+      "step": "repairing",
+      "type": "started",
+      "summary": "正在进行第 1 次代码修复。",
+      "durationMs": null,
+      "at": "2026-12-16T19:17:53.178Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Coder",
+      "step": "repairing",
+      "type": "completed",
+      "summary": "已收到完整候选脚本。",
+      "durationMs": 3,
+      "at": "2026-12-16T19:17:53.186Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Validator",
+      "step": "validating",
+      "type": "completed",
+      "summary": "游戏脚本通过语法、运行协议和素材引用校验。",
+      "durationMs": null,
+      "at": "2026-12-16T19:17:53.186Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Worker",
+      "step": "packaging",
+      "type": "started",
+      "summary": "正在构建版本运行包。",
+      "durationMs": null,
+      "at": "2026-12-16T19:17:53.188Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Worker",
+      "step": "uploading",
+      "type": "started",
+      "summary": "正在上传运行包并逐项回读校验。",
+      "durationMs": null,
+      "at": "2026-12-16T19:17:53.211Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Worker",
+      "step": "completed",
+      "type": "completed",
+      "summary": "运行包已回读校验并登记版本，可以预览。",
+      "durationMs": 163,
+      "at": "2026-12-16T19:17:53.252Z"
+    }
+  ],
+  "publishedAt": "2026-12-16T19:17:55.413Z",
+  "pinkPixels": 34040,
+  "requests": [
+    {
+      "file": "manifest.json",
+      "mode": "preview",
+      "status": 200
+    },
+    {
+      "file": "index.html",
+      "mode": "preview",
+      "status": 200
+    },
+    {
+      "file": "runtime.css",
+      "mode": "preview",
+      "status": 200
+    },
+    {
+      "file": "52ee6125-752d-4ff1-a462-3b8643b1bb9d.png",
+      "mode": "preview",
+      "status": 200
+    },
+    {
+      "file": "game.js",
+      "mode": "preview",
+      "status": 200
+    },
+    {
+      "file": "runtime-shell.js",
+      "mode": "preview",
+      "status": 200
+    },
+    {
+      "file": "cover.webp",
+      "mode": "public",
+      "status": 200
+    },
+    {
+      "file": "cover.png",
+      "mode": "public",
+      "status": 200
+    },
+    {
+      "file": "cover.webp",
+      "mode": "public",
+      "status": 200
+    },
+    {
+      "file": "manifest.json",
+      "mode": "public",
+      "status": 200
+    },
+    {
+      "file": "index.html",
+      "mode": "public",
+      "status": 200
+    },
+    {
+      "file": "runtime.css",
+      "mode": "public",
+      "status": 200
+    },
+    {
+      "file": "52ee6125-752d-4ff1-a462-3b8643b1bb9d.png",
+      "mode": "public",
+      "status": 200
+    },
+    {
+      "file": "runtime-shell.js",
+      "mode": "public",
+      "status": 200
+    },
+    {
+      "file": "game.js",
+      "mode": "public",
+      "status": 200
+    }
+  ]
+}

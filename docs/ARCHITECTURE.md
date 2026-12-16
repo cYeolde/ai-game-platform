@@ -27,11 +27,38 @@ flowchart LR
 - 邮箱规范化后唯一。密码用随机盐和 scrypt 派生。服务端在 PostgreSQL 存储会话凭证的 SHA-256 摘要，使用 7 天有效的 HttpOnly、SameSite=Strict Cookie。Web 使用 HTTPS 时设置 Secure。退出删除会话记录。
 - 上传 API 只接受单张 PNG、JPEG 或 WebP，完整解码并重新编码，限制 5 MiB 与 4096 像素边长。素材写入私有桶的 `uploads/{userId}/{assetId}.{ext}`。数据库记录归属、媒体类型、尺寸、长度及摘要。API 仅可写入和清理素材，Worker 可读素材，Runtime 可读版本包。任务事务创建草稿游戏，外键约束任务、作者和素材归属。
 - Worker 用 `FOR UPDATE SKIP LOCKED` 领取任务。租约为 30 秒，每 10 秒续约，最多领取 3 次。进度、终态与对应事件原子提交，写入需匹配当前领取标记和未过期租约。Create 保留 URL 中的任务 ID，每 1.5 秒轮询，在终态停止。
-- P2 Worker 从私有桶读回素材并核对长度和摘要，记录真实的领取、输入检查和重领事件。生成阶段返回 `GENERATION_NOT_AVAILABLE`，素材缺失或完整性检查失败时返回 `ASSET_UNAVAILABLE`。依赖请求中断时，领取在租约到期后可重试。上传请求无法确认时，API 返回 `ASSET_UPLOAD_FAILED`，并记录待核查对象键。
+- Worker 从私有桶读回素材并核对媒体类型、长度和摘要。素材缺失或完整性检查失败时返回 `ASSET_UNAVAILABLE`。依赖请求中断时，任务可在租约到期后重领。上传素材请求无法确认时，API 返回 `ASSET_UPLOAD_FAILED`，并记录待核查对象键。
+
+## P3 · 生成、预览和发布
+
+```mermaid
+flowchart LR
+  Create["Create"] -->|"签发预览 / 发布"| API["API"]
+  Create -->|"提交 / 轮询"| API
+  API --> PG[("PostgreSQL · 任务 / 工件 / 版本")]
+  Worker["Worker"] -->|"领取 / 提交版本"| PG
+  Worker -->|"独立请求"| Planner["Responses · Planner"]
+  Worker -->|"独立请求"| Coder["Responses · Coder"]
+  Coder --> AST["Acorn Validator"]
+  AST -->|"失败时提交诊断"| Coder
+  AST -->|"通过"| Pack["打包与回读"]
+  Pack --> S3[("MinIO 私有桶")]
+  Create -->|"短期签名路径"| Runtime["Runtime · 独立运行域"]
+  Home["Home / Play"] -->|"发布版本路径"| Runtime
+  Runtime --> PG
+  Runtime --> S3
+```
+
+- Worker 校验上传图片后，用其生成最长边 768 像素的 WebP 缩略图。Planner 的 Responses 请求包含创意、素材 ID、媒体类型、尺寸和该缩略图。无附图任务仅发送文本。Coder 的请求包含经 Zod 校验的设计、Runtime 能力说明及素材 ID，修复时另附上一份候选和结构化诊断。图片缩略图只发给 Planner。所有调用使用 `store: false`，Planner 超时 45 秒，Coder 每次 90 秒。
+- `generation_checkpoints` 保存规划、最近候选、校验诊断、已通过的摘要和规则版本。Worker 在发起修复前持久化保留序号，每个任务最多消耗两次。进程中断后复用已提交的工件。`agent_events` 记录各阶段、耗时和模型返回的可用 token 用量。浏览器只展示受控摘要。
+- Acorn Validator 核验单次注册、同步回调、局部绑定、受限语法与绘图、素材引用以及静态执行成本。Worker 只解析源码。通过后的源码与固定 HTML、Shell、CSS、manifest、封面及登记素材组成版本包。自带素材的封面转码为 WebP，无素材的封面由固定 SVG 模板生成。
+- `generation_package_attempts` 在上传前保存候选版本。每次领取使用独立对象前缀，Worker 逐项读回核对 MIME、长度和 SHA-256。数据库短事务检查当前领取，写入 `ready` 版本、成功状态和完成事件。候选版本无引用时，可用任务领取序号和版本记录核查孤立前缀。数据库提交结果不明时先按结果版本对账。维护清理应等待旧领取失效及在途请求结束。
+- `GET /api/games/:gameId/versions/:versionId/preview` 要求作者会话和就绪版本，返回有效期 10 分钟的签名 manifest 路径。`POST /api/games/:gameId/publish` 校验作者、请求来源和版本，用行锁事务更新公开指针与发布时间。重复发布同一版本返回首次发布时间。Home、Play 和公开 Runtime 从当前发布指针读取。维护者可撤下指定发布版本，数据库保留原因和时间。
+- API 与 Runtime 共享独立预览签名密钥。Runtime 对 manifest、HTML、脚本、样式和图像分别验签并查版本，包内相对路径保留签名前缀。预览与公开 Play 复用 `sandbox="allow-scripts"`、版本范围 CSP、Shell 消息校验和等待超时。预览地址具有短期持有者权限。Runtime 响应禁止缓存与 Referrer，服务日志记录去除签名的对象键。撤下后两条路径均拒绝后续请求。
+- API 的对象存储身份只负责上传素材。Worker 读取 `uploads/*`，写入和回读 `games/*`。Runtime 只读 `games/*`。Compose 内的服务当前共用数据库角色，应用通过权限查询和数据库约束隔离作者操作。沙箱和静态预算约束脚本执行，浏览器硬 CPU 配额仍属已知问题。
+- [P3 联调记录](evidence/p3/README.md)包含真实 PostgreSQL、MinIO 和浏览器验证。测试专用 Responses 替身仅通过独立 Compose 配置启用，任务事件和 Worker 日志会标识。两种真实模型玩法均完成预览、发布和访客游玩。
 
 ## 后续阶段设计
-
-P3 接入 Planner 与 Coder 的独立 Responses API 调用。Planner 输出经 Zod 校验的设计工件，Coder 使用该工件生成 `game.js`。Acorn Validator 校验生成代码并返回结构化错误，最多两次修复。打包后校验对象可读，再事务提交版本和任务。预览使用限定版本及有效期的地址，发布事务更新公开版本指针。
 
 P4 补齐三个样例与公开 Play 的四类事件。事件通过游戏 ID、版本 ID 与游玩会话 ID 关联，游戏加载失败优先在界面展示。浏览器沙箱与 CSP 约束运行能力，硬 CPU 配额仍是已知限制。
 

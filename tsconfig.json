@@ -13,5 +13,5 @@
     "rootDir": ".",
     "outDir": "dist"
   },
-  "include": ["apps/*/src", "packages/*/src", "scripts/init.ts", "tests", "playwright.config.ts", "vitest.config.ts"]
+  "include": ["apps/*/src", "packages/*/src", "scripts/*.ts", "tests", "playwright.config.ts", "vitest.config.ts"]
 }

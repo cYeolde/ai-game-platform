@@ -18,7 +18,10 @@ function provision() {
   const identities = [
     { env: 'RUNTIME', policy: 'game-runtime-read', prefix: 'games', actions: ['s3:GetObject'], list: true },
     { env: 'UPLOAD', policy: 'game-asset-upload', prefix: 'uploads', actions: ['s3:PutObject', 's3:DeleteObject'], list: false },
-    { env: 'WORKER', policy: 'game-asset-read', prefix: 'uploads', actions: ['s3:GetObject'], list: true },
+    {
+      env: 'WORKER', policy: 'game-asset-read', prefix: 'uploads', actions: ['s3:GetObject'], list: true,
+      versions: true,
+    },
   ].map((identity) => ({
     ...identity,
     username: process.env['S3_' + identity.env + '_ACCESS_KEY_ID'],
@@ -37,9 +40,10 @@ function provision() {
   }
 
   mc('alias', 'set', 'local', endpoint, admin, adminSecret);
-  for (const { policy, prefix, actions, list, username, password } of identities) {
+  for (const { policy, prefix, actions, list, versions, username, password } of identities) {
     const policyFile = '/tmp/' + policy + '.json';
     const statement = [{ Effect: 'Allow', Action: actions, Resource: ['arn:aws:s3:::' + bucket + '/' + prefix + '/*'] }];
+    if (versions) statement.push({ Effect: 'Allow', Action: ['s3:GetObject', 's3:PutObject'], Resource: ['arn:aws:s3:::' + bucket + '/games/*'] });
     // MinIO needs ListBucket to return NoSuchKey for an absent object.
     if (list) statement.push({ Effect: 'Allow', Action: ['s3:ListBucket'], Resource: ['arn:aws:s3:::' + bucket] });
     writeFileSync(policyFile, JSON.stringify({ Version: '2012-10-17', Statement: statement }));

@@ -12,6 +12,10 @@ type JobRow = Pick<GenerationJob, 'status' | 'step' | 'attempts' | 'prompt'> & {
   asset_id: string | null;
   game_id: string;
   result_version_id: string | null;
+  version_status: 'ready' | 'revoked' | null;
+  slug: string;
+  published_version_id: string | null;
+  published_at: Date | null;
   error_code: string | null;
   events: GenerationJob['events'];
 };
@@ -47,8 +51,11 @@ export function registerJobs(api: FastifyInstance, database: Pool, webOrigin: st
 
     const { rows } = await database.query<JobRow>(`
       SELECT j.id, j.prompt, j.asset_id, j.game_id, j.status, j.step, j.attempts, j.result_version_id, j.error_code,
+             g.slug, g.published_version_id, g.published_at, v.status AS version_status,
              COALESCE(e.events, '[]'::jsonb) AS events
         FROM generation_jobs j
+        JOIN games g ON g.id = j.game_id
+        LEFT JOIN game_versions v ON v.id = j.result_version_id
         LEFT JOIN LATERAL (
           SELECT jsonb_agg(jsonb_build_object(
             'attempt', a.attempt, 'agent', a.agent, 'step', a.step, 'type', a.event_type, 'summary', a.summary,
@@ -68,7 +75,11 @@ export function registerJobs(api: FastifyInstance, database: Pool, webOrigin: st
       step: job.step,
       attempts: job.attempts,
       events: job.events,
-      result: job.result_version_id ? { gameId: job.game_id, versionId: job.result_version_id } : null,
+      result: job.result_version_id && job.version_status ? {
+        gameId: job.game_id, versionId: job.result_version_id, availability: job.version_status,
+        publication: job.published_version_id === job.result_version_id && job.published_at
+          ? { slug: job.slug, publishedAt: job.published_at.toISOString() } : null,
+      } : null,
       error: job.error_code ? { code: job.error_code, step: job.step, message: jobErrorMessage(job.error_code) } : null,
     } satisfies GenerationJob;
   });

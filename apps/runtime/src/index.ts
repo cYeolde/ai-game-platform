@@ -1,14 +1,16 @@
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import Fastify from 'fastify';
-import type { FastifyError } from 'fastify';
-import { gameIdSchema, objectContentType, packagePathSchema, versionPrefix } from '../../../packages/contracts/src/play.js';
+import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
+import { gameIdSchema, isPackageFile, objectContentType, previewPrefix, versionPrefix } from '../../../packages/contracts/src/play.js';
 import { connectDatabase, connectStorage, getOrigins } from '../../../packages/platform/src/config.js';
-import { isPublishedVersion } from '../../../packages/platform/src/published.js';
+import { readPreviewKey, verifyPreview } from '../../../packages/platform/src/preview.js';
+import { isPublishedVersion, isReadyVersion } from '../../../packages/platform/src/published.js';
 
 const server = Fastify({ logger: true, disableRequestLogging: true });
 const database = connectDatabase();
 const { client, bucket } = connectStorage();
 const { web, runtime } = getOrigins();
+const previewKey = readPreviewKey();
 
 server.addHook('onRequest', async (_request, reply) => {
   reply.headers({
@@ -29,25 +31,34 @@ server.get('/health', async () => {
   return { status: 'ok' };
 });
 
-type ObjectParams = { gameId: string; versionId: string; '*': string };
+type ObjectParams = { gameId: string; versionId: string; '*': string; token?: string };
+const publicRoute = '/games/:gameId/versions/:versionId/*';
+for (const route of [publicRoute, '/preview/:token' + publicRoute]) {
+  server.get<{ Params: ObjectParams }>(route, serveObject);
+}
 
-server.get<{ Params: ObjectParams }>('/games/:gameId/versions/:versionId/*', async (request, reply) => {
-  const { gameId, versionId, '*': path } = request.params;
+async function serveObject(request: FastifyRequest<{ Params: ObjectParams }>, reply: FastifyReply) {
+  const { gameId, versionId, '*': path, token } = request.params;
   if (!gameIdSchema.safeParse(gameId).success || !gameIdSchema.safeParse(versionId).success ||
-      !packagePathSchema.safeParse(path).success) return reply.callNotFound();
-
-  const contentType = objectContentType(path);
-  if (!contentType || (contentType.startsWith('text/html') && path !== 'index.html') ||
-      !(await isPublishedVersion(database, gameId, versionId))) return reply.callNotFound();
+      !isPackageFile(path)) return reply.callNotFound();
 
   const prefix = versionPrefix(gameId, versionId);
+  const routePrefix = token ? previewPrefix(token, gameId, versionId) : prefix;
+  if (request.raw.url !== '/' + routePrefix + path) return reply.callNotFound();
+  const allowed = token
+    ? previewKey && verifyPreview(previewKey, token, gameId, versionId) && await isReadyVersion(database, gameId, versionId)
+    : await isPublishedVersion(database, gameId, versionId);
+  if (!allowed) return reply.callNotFound();
+
+  const contentType = objectContentType(path);
+  if (!contentType) return reply.callNotFound();
   const objectKey = prefix + path;
   if (path === 'manifest.json') {
     reply.header('Vary', 'Origin');
     if (request.headers.origin === web) reply.header('Access-Control-Allow-Origin', web);
   }
   if (path === 'index.html') {
-    const packageSource = `${runtime}/${prefix}`;
+    const packageSource = `${runtime}/${routePrefix}`;
     reply.header('Content-Security-Policy', [
       "default-src 'none'",
       `script-src ${packageSource}runtime-shell.js ${packageSource}game.js`,
@@ -62,12 +73,7 @@ server.get<{ Params: ObjectParams }>('/games/:gameId/versions/:versionId/*', asy
   }
 
   try {
-    const { Body } = await client.send(new GetObjectCommand({ Bucket: bucket, Key: objectKey }), {
-      abortSignal: AbortSignal.timeout(8_000),
-    });
-    if (!Body) throw new Error('Object body missing');
-    const bytes = await Body.transformToByteArray();
-    let body: Buffer | string = Buffer.from(bytes);
+    let body: Buffer | string = await readObject(objectKey);
     if (path === 'index.html') {
       const template = body.toString('utf8');
       const marker = '<!-- GAME_WEB_ORIGIN -->';
@@ -85,7 +91,32 @@ server.get<{ Params: ObjectParams }>('/games/:gameId/versions/:versionId/*', asy
     request.log.error({ objectKey, name: error instanceof Error ? error.name : 'Unknown' }, 'S3 read failed');
     return reply.code(502).send({ code: 'STORAGE_UNAVAILABLE' });
   }
-});
+}
+
+async function readObject(key: string) {
+  const signal = AbortSignal.timeout(8_000);
+  const { Body, ContentLength } = await client.send(new GetObjectCommand({ Bucket: bucket, Key: key }), { abortSignal: signal });
+  const limit = 6 * 1024 * 1024;
+  if (!Body || !('destroy' in Body)) throw new Error('Object body missing');
+  const cancel = () => Body.destroy(new Error('Object read timed out'));
+  signal.addEventListener('abort', cancel, { once: true });
+  try {
+    signal.throwIfAborted();
+    if (ContentLength === undefined || ContentLength > limit) throw new Error('Invalid object size');
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of Body) {
+      size += chunk.length;
+      if (size > limit) throw new Error('Object exceeded size limit');
+      chunks.push(chunk);
+    }
+    if (size !== ContentLength) throw new Error('Incomplete object');
+    return Buffer.concat(chunks, size);
+  } finally {
+    signal.removeEventListener('abort', cancel);
+    Body.destroy();
+  }
+}
 
 server.addHook('onClose', async () => {
   client.destroy();

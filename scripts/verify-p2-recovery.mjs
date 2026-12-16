@@ -6,7 +6,7 @@ import { chromium, expect } from '@playwright/test';
 
 const override = process.argv[2];
 assert.ok(override, 'Supply the isolated Compose port override');
-const project = ['compose', '-p', 'game-p2-review', '-f', 'compose.yaml', '-f', override];
+const project = ['compose', '-p', process.env.P2_RECOVERY_PROJECT ?? 'game-p2-review', '-f', 'compose.yaml', '-f', override];
 const docker = (args, input) => execFileSync('docker', args, { encoding: 'utf8', input, stdio: ['pipe', 'pipe', 'pipe'] }).trim();
 const compose = (...args) => docker([...project, ...args]);
 const probe = (service, code, ...args) => docker([...project, 'exec', '-T', service, 'node', '--input-type=module', '-', ...args], code);
@@ -78,12 +78,12 @@ try {
   docker(['start', worker]);
   workerStopped = false;
 
-  await expect(page.getByText('任务结束', { exact: true })).toBeVisible({ timeout: 40_000 });
+  await expect(page.getByText('生成失败', { exact: true })).toBeVisible({ timeout: 40_000 });
   const recovered = await readJob();
   assert.equal(recovered.attempts, 2);
-  assert.equal(recovered.error.code, 'GENERATION_NOT_AVAILABLE');
+  assert.equal(recovered.error.code, 'MODEL_NOT_CONFIGURED');
   const recoveryEvents = recovered.events.map(({ type }) => type);
-  assert.deepEqual(recoveryEvents, ['claimed', 'reclaimed', 'completed', 'unavailable']);
+  assert.deepEqual(recoveryEvents, ['claimed', 'reclaimed', 'completed', 'started', 'failed']);
   await page.reload();
   await expect(page.getByText('第 2 次领取', { exact: false })).toBeVisible();
   let terminalPolls = 0;
@@ -114,6 +114,9 @@ try {
     'try {',
     "  if (action === 'anonymous') {",
     "    assert.equal((await fetch(process.env.S3_ENDPOINT + '/' + bucket + '/' + Key)).status, 403);",
+    "  } else if (action === 'read-ok') {",
+    '    const object = await client.send(new GetObjectCommand({ Bucket: bucket, Key }));',
+    '    assert.ok((await object.Body.transformToByteArray()).length > 0);',
     "  } else if (action === 'delete') {",
     '    await client.send(new DeleteObjectCommand({ Bucket: bucket, Key }));',
     '  } else {',
@@ -126,7 +129,7 @@ try {
   const seedKey = 'games/10000000-0000-4000-8000-000000000001/versions/20000000-0000-4000-8000-000000000002/manifest.json';
   for (const [service, key, action] of [
     ['api', draft.object_key, 'anonymous'], ['api', draft.object_key, 'read'], ['api', seedKey, 'write'],
-    ['worker', seedKey, 'read'], ['worker', draft.object_key, 'write'], ['runtime', draft.object_key, 'read'],
+    ['worker', seedKey, 'read-ok'], ['worker', draft.object_key, 'write'], ['runtime', draft.object_key, 'read'],
   ]) probe(service, policyProbe, key, action);
 
   probe('api', policyProbe, draft.object_key, 'delete');
@@ -156,9 +159,11 @@ try {
   const interrupted = await json(await page.request.post('/api/jobs', {
     data: { prompt, assetId: recovered.assetId },
   }), 202);
-  await expect.poll(() => spawnSync('docker', ['logs', worker], { encoding: 'utf8' }).stderr.includes(
-    "Worker input check interrupted, lease will expire { jobId: '" + interrupted.jobId + "'",
-  ), { timeout: 22_000 }).toBe(true);
+  await expect.poll(() => {
+    const logs = spawnSync('docker', ['logs', worker], { encoding: 'utf8' }).stderr;
+    return /Worker stage interrupted, lease will expire\s*\{[^}]*\}/g[Symbol.match](logs)
+      ?.some((entry) => entry.includes(interrupted.jobId) && entry.includes('checking_input'));
+  }, { timeout: 22_000 }).toBe(true);
   const readInterrupted = async () => json(await page.request.get('/api/jobs/' + interrupted.jobId), 200);
   assert.equal((await readInterrupted()).status, 'running');
   docker(['start', minio]);

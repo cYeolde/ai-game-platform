@@ -1,7 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
+import type { Diagnostic, GameDesign } from '../../../packages/contracts/src/generation.js';
+import { versionPrefix } from '../../../packages/contracts/src/play.js';
+import type { GameManifest } from '../../../packages/contracts/src/play.js';
 
-export type Claim = { id: string; user_id: string; asset_id: string | null; claim_id: string; attempts: number };
+export type Claim = { id: string; user_id: string; game_id: string; prompt: string; asset_id: string | null; claim_id: string; attempts: number };
 
 export async function claimJob(database: Pool, leaseMs: number, maxAttempts: number) {
   const { rows } = await database.query<Claim | { id: string; claim_id: null }>(`
@@ -14,7 +17,7 @@ export async function claimJob(database: Pool, leaseMs: number, maxAttempts: num
     ), updated AS (
       UPDATE generation_jobs j SET
         status = CASE WHEN j.attempts < $3 THEN 'running' ELSE 'failed' END,
-        step = CASE WHEN j.attempts < $3 THEN 'checking_input' ELSE j.step END,
+        step = CASE WHEN j.status = 'pending' THEN 'checking_input' ELSE j.step END,
         attempts = LEAST(j.attempts + 1, $3),
         claim_id = CASE WHEN j.attempts < $3 THEN $1::uuid END,
         lease_expires_at = CASE WHEN j.attempts < $3 THEN clock_timestamp() + $2 * interval '1 millisecond' END,
@@ -27,11 +30,11 @@ export async function claimJob(database: Pool, leaseMs: number, maxAttempts: num
       SELECT id, attempts, 'Worker', step,
         CASE WHEN claim_id IS NULL THEN 'failed' WHEN previous_status = 'running' THEN 'reclaimed' ELSE 'claimed' END,
         CASE WHEN claim_id IS NULL THEN '租约已过期，领取次数已耗尽。'
-             WHEN previous_status = 'running' THEN '上一轮租约已过期，Worker 重新领取。'
+             WHEN previous_status = 'running' THEN '上一轮租约已过期，Worker 已重新领取并检查可恢复工件。'
              ELSE 'Worker 已领取，开始检查任务输入。' END
       FROM updated
     )
-    SELECT id, user_id, asset_id, claim_id, attempts FROM updated
+    SELECT id, user_id, game_id, prompt, asset_id, claim_id, attempts FROM updated
   `, [randomUUID(), leaseMs, maxAttempts]);
   const job = rows[0];
   return job?.claim_id ? job : null;
@@ -45,9 +48,12 @@ export async function renewLease(database: Pool, job: Claim, leaseMs: number) {
   return rowCount === 1;
 }
 
-type Progress = { step: string; type: string; summary: string; durationMs: number | null; errorCode?: string };
+export type Progress = {
+  step: string; type: string; summary: string; durationMs: number | null; errorCode?: string;
+  agent?: string; inputTokens?: number; outputTokens?: number;
+};
 
-export async function recordProgress(database: Pool, job: Claim, progress: Progress) {
+export async function recordProgress(database: Pick<Pool, 'query'>, job: Claim, progress: Progress) {
   const { rowCount } = await database.query(`
     WITH updated AS (
       UPDATE generation_jobs SET
@@ -58,8 +64,156 @@ export async function recordProgress(database: Pool, job: Claim, progress: Progr
       WHERE id = $1 AND claim_id = $2 AND status = 'running' AND lease_expires_at > clock_timestamp()
       RETURNING id, attempts, step
     )
-    INSERT INTO agent_events (job_id, attempt, agent, step, event_type, summary, duration_ms)
-    SELECT id, attempts, 'Worker', step, $4, $5, $6 FROM updated
-  `, [job.id, job.claim_id, progress.step, progress.type, progress.summary, progress.durationMs, progress.errorCode ?? null]);
+    INSERT INTO agent_events (job_id, attempt, agent, step, event_type, summary, duration_ms, input_tokens, output_tokens)
+    SELECT id, attempts, $8, step, $4, $5, $6, $9, $10 FROM updated
+  `, [job.id, job.claim_id, progress.step, progress.type, progress.summary, progress.durationMs, progress.errorCode ?? null,
+    progress.agent ?? 'Worker', progress.inputTokens ?? null, progress.outputTokens ?? null]);
   return rowCount === 1;
+}
+
+export type Checkpoint = {
+  design: GameDesign;
+  candidate: string | null;
+  diagnostics: Diagnostic[] | null;
+  validated_sha256: string | null;
+  validator_version: number | null;
+  repairs_reserved: number;
+  candidate_revision: number | null;
+};
+
+export async function readCheckpoint(database: Pool, job: Claim) {
+  const { rows } = await database.query<Checkpoint>(
+    'SELECT * FROM generation_checkpoints WHERE job_id = $1', [job.id],
+  );
+  return rows[0];
+}
+
+export async function savePlan(database: Pool, job: Claim, design: GameDesign, event: Progress) {
+  return fencedTransaction(database, job, event, async (connection) => {
+    const result = await connection.query(
+      'INSERT INTO generation_checkpoints (job_id, design) VALUES ($1, $2) ON CONFLICT DO NOTHING',
+      [job.id, design],
+    );
+    return result.rowCount === 1;
+  });
+}
+
+export async function reserveRepair(database: Pool, job: Claim, ordinal: number, event: Progress) {
+  return fencedTransaction(database, job, event, async (connection) => {
+    const result = await connection.query(`
+      UPDATE generation_checkpoints SET repairs_reserved = $2
+       WHERE job_id = $1 AND $2 <= 2 AND repairs_reserved = $2::integer - 1 AND diagnostics IS NOT NULL
+    `, [job.id, ordinal]);
+    return result.rowCount === 1;
+  });
+}
+
+export async function saveCandidate(database: Pool, job: Claim, input: {
+  source: string; revision: number; diagnostics: Diagnostic[] | null; digest: string | null; validatorVersion: number | null;
+}, event: Progress, coded?: Progress) {
+  return fencedTransaction(database, job, event, async (connection) => {
+    const result = await connection.query(`
+      UPDATE generation_checkpoints
+         SET candidate = $2, candidate_revision = $3, diagnostics = $4, validated_sha256 = $5, validator_version = $6
+       WHERE job_id = $1 AND repairs_reserved = $3 AND (candidate_revision IS NULL OR candidate_revision <= $3)
+    `, [job.id, input.source, input.revision, input.diagnostics ? JSON.stringify(input.diagnostics) : null,
+      input.digest, input.validatorVersion]);
+    return result.rowCount === 1 && (!coded || await recordProgress(connection, job, coded));
+  });
+}
+
+export async function beginUpload(database: Pool, job: Claim, versionId: string) {
+  return fencedTransaction(database, job, {
+    step: 'uploading', type: 'started', summary: '正在上传运行包并逐项回读校验。', durationMs: null,
+  }, async (connection) => {
+    const result = await connection.query(
+      'INSERT INTO generation_package_attempts (job_id, attempt, version_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING',
+      [job.id, job.attempts, versionId],
+    );
+    return result.rowCount === 1;
+  });
+}
+
+export async function commitVersion(database: Pool, job: Claim, manifest: GameManifest, design: GameDesign, durationMs: number) {
+  const connection = await database.connect();
+  let committing = false;
+  let discard = false;
+  try {
+    await connection.query('BEGIN');
+    if (!await lockClaim(connection, job)) {
+      await connection.query('ROLLBACK');
+      return false;
+    }
+    const versionId = manifest.versionId;
+    const prefix = versionPrefix(job.game_id, versionId);
+    const inserted = await connection.query(`
+      INSERT INTO game_versions (
+        id, game_id, source, source_job_id, status, title, description, instructions, tags, cover_key, manifest_key, theme_color
+      )
+      SELECT $1, $2, 'generation', $3, 'ready', $4, $5, $6, $7, $8, $9, $10
+        FROM generation_package_attempts p
+        JOIN generation_checkpoints c ON c.job_id = p.job_id AND c.validated_sha256 IS NOT NULL
+        WHERE p.job_id = $3 AND p.version_id = $1 AND p.attempt = $11
+    `, [versionId, job.game_id, job.id, design.title, design.description, design.instructions, design.tags,
+      prefix + manifest.cover, prefix + 'manifest.json', design.themeColor, job.attempts]);
+    if (inserted.rowCount !== 1) throw new Error('Candidate version is missing its validated script or upload record');
+    const { rowCount } = await connection.query(`
+      WITH completed AS (
+        UPDATE generation_jobs
+           SET status = 'succeeded', step = 'completed', result_version_id = $3,
+               claim_id = NULL, lease_expires_at = NULL, updated_at = clock_timestamp()
+         WHERE id = $1 AND claim_id = $2 AND status = 'running' AND lease_expires_at > clock_timestamp()
+        RETURNING id, attempts
+      )
+      INSERT INTO agent_events (job_id, attempt, agent, step, event_type, summary, duration_ms)
+      SELECT id, attempts, 'Worker', 'completed', 'completed', '运行包已回读校验并登记版本，可以预览。', $4 FROM completed
+    `, [job.id, job.claim_id, versionId, durationMs]);
+    if (rowCount !== 1) {
+      await connection.query('ROLLBACK');
+      return false;
+    }
+    committing = true;
+    await connection.query('COMMIT');
+    return true;
+  } catch (error) {
+    discard = true;
+    await connection.query('ROLLBACK').catch(() => undefined);
+    if (!committing) throw error;
+  } finally {
+    connection.release(discard);
+  }
+  // Reconcile an uncertain COMMIT result on another connection to the primary.
+  const { rowCount } = await database.query(`
+    SELECT 1 FROM generation_jobs j JOIN game_versions v ON v.id = j.result_version_id
+     WHERE j.id = $1 AND j.status = 'succeeded' AND v.id = $2 AND v.source_job_id = j.id
+  `, [job.id, manifest.versionId]);
+  return rowCount === 1;
+}
+
+async function lockClaim(connection: Pick<Pool, 'query'>, job: Claim) {
+  const { rowCount } = await connection.query(`
+    SELECT 1 FROM generation_jobs
+     WHERE id = $1 AND claim_id = $2 AND status = 'running' AND lease_expires_at > clock_timestamp()
+       FOR UPDATE
+  `, [job.id, job.claim_id]);
+  return rowCount === 1;
+}
+
+async function fencedTransaction(
+  database: Pool, job: Claim, event: Progress, write: (connection: Pick<Pool, 'query'>) => Promise<boolean>,
+) {
+  const connection = await database.connect();
+  let discard = false;
+  try {
+    await connection.query('BEGIN');
+    const recorded = await lockClaim(connection, job) && await write(connection) && await recordProgress(connection, job, event);
+    await connection.query(recorded ? 'COMMIT' : 'ROLLBACK');
+    return recorded;
+  } catch (error) {
+    await connection.query('ROLLBACK').catch(() => undefined);
+    discard = true;
+    throw error;
+  } finally {
+    connection.release(discard);
+  }
 }

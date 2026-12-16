@@ -1,12 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { assetResponse, imageMediaTypes, jobAccepted, jobInput, jobResponse, maxImageBytes } from '../../../packages/contracts/src/create.js';
+import { Link, useSearchParams } from 'react-router-dom';
+import { assetResponse, imageMediaTypes, jobAccepted, jobInput, jobResponse, maxImageBytes, previewResponse, publishResponse } from '../../../packages/contracts/src/create.js';
 import type { GenerationJob } from '../../../packages/contracts/src/create.js';
+import { GameFrame, loadManifest } from './game-frame.js';
 import { ApiError, displayError, jsonPost, requestApi } from './http.js';
 
-const statuses = { pending: '等待领取', running: '处理中', failed: '任务结束', succeeded: '完成' };
-const steps: Record<string, string> = { queued: '排队', checking_input: '检查创意与素材', planning: '规划' };
+const statuses = { pending: '等待领取', running: '处理中', failed: '生成失败', succeeded: '完成' };
+const steps: Record<string, string> = {
+  queued: '排队', checking_input: '检查创意与素材', planning: '规划', coding: '编写脚本',
+  validating: '校验脚本', repairing: '修复脚本', packaging: '构建运行包', uploading: '上传并校验', completed: '版本就绪',
+};
 
 export function Create({ onSessionExpired }: { onSessionExpired: () => void }) {
   const [params, setParams] = useSearchParams();
@@ -52,6 +56,7 @@ export function Create({ onSessionExpired }: { onSessionExpired: () => void }) {
           <label>游戏创意<textarea name="prompt" rows={4} maxLength={4000} required
             placeholder="描述玩法、操作和获胜条件。例如，移动篮子接住星星，30 秒内收集 10 颗。" /></label>
           <label>附图（可选，最大 5 MiB）<input name="image" type="file" accept={imageMediaTypes.join(',')} /></label>
+          <small>附图的缩略图会发送给规划模型。发布后，访客可读取游戏包中的图片。</small>
           {submitError && <p className="form-error" role="alert">{submitError}</p>}
           <button disabled={submitting}>{submitting ? '提交中…' : '提交创意'}</button>
         </form>
@@ -115,6 +120,98 @@ function JobProgress({ jobId, onSessionExpired }: { jobId: string; onSessionExpi
           {job.error && <p className="form-error" role="status">{job.error.message}</p>}
         </>}
       </div>
+      {job?.result && <VersionActions version={job.result} onSessionExpired={onSessionExpired} />}
     </section>
   );
+}
+
+function VersionActions({ version, onSessionExpired }: {
+  version: NonNullable<GenerationJob['result']>;
+  onSessionExpired: () => void;
+}) {
+  const [load, setLoad] = useState<{ entry: URL; title: string; instructions: string; round: number }>();
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewReady, setPreviewReady] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const [publication, setPublication] = useState(version.publication);
+  const [previewError, setPreviewError] = useState('');
+  const [publishError, setPublishError] = useState('');
+  const requests = useRef<AbortController | null>(null);
+  const round = useRef(0);
+  const markReady = useCallback(() => setPreviewReady(true), []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    requests.current = controller;
+    return () => controller.abort();
+  }, []);
+
+  function report(error: unknown, setError: (message: string) => void) {
+    if (error instanceof ApiError && error.status === 401) {
+      onSessionExpired();
+      return;
+    }
+    const suffix = error instanceof ApiError && error.requestId ? ' 请求 ' + error.requestId : '';
+    setError(displayError(error) + suffix);
+  }
+
+  async function openPreview() {
+    const signal = requests.current?.signal;
+    if (!signal || signal.aborted || previewLoading) return;
+    setPreviewLoading(true);
+    setPreviewReady(false);
+    setPreviewError('');
+    setLoad(undefined);
+    const nextRound = ++round.current;
+    try {
+      const raw = await requestApi('/api/games/' + version.gameId + '/versions/' + version.versionId + '/preview', { signal });
+      const preview = previewResponse.parse(raw);
+      if (preview.gameId !== version.gameId || preview.versionId !== version.versionId) throw new Error('Unexpected preview version');
+      const { manifest, entry } = await loadManifest(preview, signal, true);
+      if (!signal.aborted) setLoad({ entry, title: manifest.title, instructions: manifest.instructions, round: nextRound });
+    } catch (error) {
+      if (!signal.aborted) report(error, setPreviewError);
+    } finally {
+      if (!signal.aborted) setPreviewLoading(false);
+    }
+  }
+
+  async function publish() {
+    const signal = requests.current?.signal;
+    if (!signal || signal.aborted || publishing || !previewReady || publication) return;
+    setPublishing(true);
+    setPublishError('');
+    try {
+      const raw = await requestApi('/api/games/' + version.gameId + '/publish', {
+        ...jsonPost({ versionId: version.versionId }), signal,
+      });
+      const result = publishResponse.parse(raw);
+      if (result.gameId !== version.gameId || result.versionId !== version.versionId) throw new Error('Unexpected published version');
+      if (!signal.aborted) setPublication({ slug: result.slug, publishedAt: result.publishedAt });
+    } catch (error) {
+      if (!signal.aborted) report(error, setPublishError);
+    } finally {
+      if (!signal.aborted) setPublishing(false);
+    }
+  }
+
+  if (version.availability === 'revoked') return <p role="status">这个版本已下架。</p>;
+
+  return <section className="job-details" aria-label="游戏版本">
+    {publication && <p role="status">已发布 · <Link to={'/play/' + publication.slug}>打开公开游戏</Link></p>}
+    {!load && <button type="button" disabled={previewLoading} onClick={() => void openPreview()}>
+      {previewLoading ? '正在加载预览…' : previewError ? '重试预览' : '预览游戏'}
+    </button>}
+    {previewError && <p className="form-error" role="alert">{previewError}</p>}
+    {load && <>
+      <h2>{load.title}</h2>
+      <p className="instructions">{load.instructions}</p>
+      <GameFrame key={load.round} entry={load.entry} title={load.title} onReady={markReady}
+        onFailure={() => setPreviewReady(false)} retry={openPreview} renewRound={openPreview} />
+    </>}
+    {!publication && previewReady && <button type="button" disabled={publishing} onClick={() => void publish()}>
+      {publishing ? '发布中…' : '发布'}
+    </button>}
+    {publishError && <p className="form-error" role="alert">{publishError}</p>}
+  </section>;
 }

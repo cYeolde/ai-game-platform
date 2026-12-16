@@ -1,0 +1,15 @@
+services:
+  responses-fixture:
+    image: ${P3_FIXTURE_SERVICES_IMAGE:-game-platform-services:local}
+    command: ["node", "/app/responses-fixture.mjs"]
+    volumes:
+      - ./tests/fixtures/responses.mjs:/app/responses-fixture.mjs:ro
+  worker:
+    environment:
+      OPENAI_API_KEY: fixture
+      OPENAI_BASE_URL: http://responses-fixture:8087/v1
+      OPENAI_MODEL: responses-fixture
+      OPENAI_TEST_FIXTURE: "true"
+    depends_on:
+      responses-fixture:
+        condition: service_started

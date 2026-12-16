@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { Pool } from 'pg';
-import { claimJob, recordProgress, renewLease } from './dist/apps/worker/src/queue.js';
+import { beginUpload, claimJob, commitVersion, readCheckpoint, recordProgress, renewLease, reserveRepair, saveCandidate, savePlan } from './dist/apps/worker/src/queue.js';
 
 const schema = 'lease_test_' + randomUUID().replaceAll('-', '');
 const admin = new Pool();
@@ -12,7 +12,7 @@ const maxAttempts = 3;
 
 try {
   await admin.query('CREATE SCHEMA ' + schema);
-  for (const name of ['001_published_games.sql', '002_auth_and_jobs.sql']) {
+  for (const name of ['001_published_games.sql', '002_auth_and_jobs.sql', '003_generation_and_publish.sql']) {
     await database.query(await readFile('db/migrations/' + name, 'utf8'));
   }
   const userId = randomUUID();
@@ -68,7 +68,57 @@ try {
   });
   assert.deepEqual(events.map((event) => [event.attempt, event.event_type]),
     [[1, 'claimed'], [2, 'reclaimed'], [3, 'reclaimed'], [3, 'failed']]);
-  console.log(JSON.stringify({ parallelClaims: claims.length, staleWritesRejected: true, final, events }, null, 2));
+  const versionJobId = randomUUID();
+  const versionGameId = randomUUID();
+  await database.query("INSERT INTO games (id, author_id, slug) VALUES ($1, $2, 'generation-lease-test')", [versionGameId, userId]);
+  await database.query("INSERT INTO generation_jobs (id, user_id, game_id, prompt) VALUES ($1, $2, $3, 'Generate')",
+    [versionJobId, userId, versionGameId]);
+  const previous = await take();
+  assert.equal(previous?.id, versionJobId);
+  const plan = { title: 'Test', description: 'Test', instructions: 'Test', tags: ['test'], themeColor: '#123456' };
+  const event = { step: 'validating', type: 'completed', summary: 'Lease test', durationMs: null };
+  assert.equal(await savePlan(database, previous, plan, event), true);
+  const invalid = { source: 'invalid js', revision: 0, diagnostics: [{ code: 'INVALID_SYNTAX' }], digest: null, validatorVersion: null };
+  assert.equal(await saveCandidate(database, previous, invalid, event), true);
+  assert.equal(await reserveRepair(database, previous, 1, event), true);
+  const orphan = randomUUID();
+  assert.equal(await beginUpload(database, previous, orphan), true);
+  await expireLease(previous);
+
+  const current = await take();
+  assert.equal(current?.id, versionJobId);
+  assert.equal(current.attempts, 2);
+  const checkpoint = await readCheckpoint(database, current);
+  assert.equal(checkpoint.repairs_reserved, 1);
+  assert.equal(checkpoint.candidate_revision, 0);
+  assert.deepEqual(checkpoint.design, plan);
+  assert.equal(await saveCandidate(database, previous, { ...invalid, revision: 1 }, event), false);
+  assert.equal(await reserveRepair(database, previous, 2, event), false);
+  assert.equal(await reserveRepair(database, current, 2, event), true);
+  assert.equal(await reserveRepair(database, current, 3, event), false);
+  assert.equal(await saveCandidate(database, current, {
+    source: 'valid game source for queue test', revision: 2, diagnostics: null, digest: 'a'.repeat(64), validatorVersion: 1,
+  }, event), true);
+  const committedVersion = randomUUID();
+  const manifest = { gameId: versionGameId, versionId: committedVersion, cover: 'cover.svg' };
+  await assert.rejects(commitVersion(database, current, manifest, plan, 10), /upload record/);
+  assert.equal(await beginUpload(database, current, committedVersion), true);
+  assert.equal(await commitVersion(database, previous, { ...manifest, versionId: orphan }, plan, 10), false);
+  assert.equal(await commitVersion(database, current, manifest, plan, 10), true);
+  assert.equal(await commitVersion(database, current, manifest, plan, 10), false);
+  const { rows: [stored] } = await database.query(`
+    SELECT j.result_version_id, j.status, g.published_version_id,
+      (SELECT count(*)::int FROM game_versions WHERE source_job_id = j.id) AS versions,
+      (SELECT count(*)::int FROM generation_package_attempts WHERE job_id = j.id) AS package_attempts
+      FROM generation_jobs j JOIN games g ON g.id = j.game_id WHERE j.id = $1
+  `, [versionJobId]);
+  assert.deepEqual(stored, {
+    result_version_id: committedVersion, status: 'succeeded', published_version_id: null, versions: 1, package_attempts: 2,
+  });
+  console.log(JSON.stringify({
+    parallelClaims: claims.length, staleWritesRejected: true, final, events,
+    repairReservationsSurviveReclaim: true, unpublishedAtomicVersion: stored,
+  }, null, 2));
 } finally {
   await database.end();
   try {

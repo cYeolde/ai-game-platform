@@ -1,0 +1,107 @@
+import { describe, expect, it, vi } from 'vitest';
+import { validateGame } from '../apps/worker/src/validator.js';
+import { responsesModel } from '../apps/worker/src/responses.js';
+import { isPackageFile } from '../packages/contracts/src/play.js';
+import { issuePreview, verifyPreview } from '../packages/platform/src/preview.js';
+
+const gameId = '10000000-0000-4000-8000-000000000001';
+const versionId = '20000000-0000-4000-8000-000000000002';
+const assetId = '50000000-0000-4000-8000-000000000005';
+const playable = [
+  'function game_move(x) { return Math.max(0, x + 15); }',
+  'defineGame({',
+  'init(config) { return { x: 0, width: config.width }; },',
+  'update(state, dtMs, input) { if (input.keys.includes("ArrowRight")) state.x = game_move(state.x);',
+  'if (state.x >= 5) return {outcome: "win",score: 1}; },',
+  'render(state, draw) { draw.clear("#234567");',
+  'draw.image("' + assetId + '", state.x, 20, 32, 32); } });',
+].join('\n');
+
+describe('generated source', () => {
+  it('accepts registered controls, rendering, helpers and outcome', () => {
+    expect(validateGame(playable, assetId)).toEqual([]);
+    expect(validateGame(playable, null)).toMatchObject([{ code: 'ASSET_UNKNOWN' }]);
+  });
+
+  it.each([
+    ['let x = ;', 'INVALID_SYNTAX'],
+    ['defineGame({});', 'REGISTRATION'],
+    [playable.replace('ArrowRight', 'Enter'), 'UNSUPPORTED_INPUT_KEY'],
+    [playable.replace('game_move(state.x)', 'fetch(state.x)'), 'CALL_FORBIDDEN'],
+    [playable.replace('state.x =', 'state["x"] ='), 'PROPERTY_FORBIDDEN'],
+    [playable.replace('return Math.max(0, x + 15)', 'return game_move(x)'), 'CALL_FORBIDDEN'],
+    [playable.replace('draw.clear("#234567");', 'for (let i = 0; i < 999; i++) draw.clear("#234567");'), 'LOOP_BOUND'],
+    [playable.replace('draw.image("' + assetId + '", state.x, 20, 32, 32);', ''), 'ASSET_REQUIRED'],
+  ])('reports invalid source with a stable code', (source, code) => {
+    expect(validateGame(source, assetId)).toMatchObject([{ code, line: expect.any(Number), column: expect.any(Number) }]);
+  });
+});
+
+describe('Responses integration', () => {
+  const design = {
+    title: '蓝色弹珠', description: '把蓝色弹珠移到终点', tags: ['移动'], instructions: '向右移动',
+    themeColor: '#352850', mechanic: '横向移动', controls: '右方向键', objective: '到达终点', scoring: '终点得 1 分',
+    win: '到达终点', lose: '超时', asset: { id: assetId, use: '作为玩家角色' },
+  };
+
+  it('sends the thumbnail only to Planner and passes the validated design and diagnostics to Coder', async () => {
+    const inputs: { input: { content: { type: string; text?: string; image_url?: string }[] }[]; store: boolean }[] = [];
+    const model = responsesModel({
+      OPENAI_API_KEY: 'fixture', OPENAI_BASE_URL: 'http://localhost:12345/v1', OPENAI_MODEL: 'fixture',
+    }, async (input, init) => {
+      expect(String(input)).toBe('http://localhost:12345/v1/responses');
+      expect(init?.redirect).toBe('error');
+      inputs.push(JSON.parse(String(init?.body)));
+      return Response.json({ object: 'response', status: 'completed', output: [{
+        type: 'message', role: 'assistant', content: [{
+          type: 'output_text', text: inputs.length === 1 ? JSON.stringify(design) : playable,
+        }],
+      }], usage: { input_tokens: 9, output_tokens: 10 } });
+    });
+    const signal = new AbortController().signal;
+    const plan = await model.plan('图片里的物体当作玩家', {
+      id: assetId, mediaType: 'image/png', width: 32, height: 32, thumbnail: Buffer.from('test-thumbnail'),
+    }, signal);
+    const diagnostics = [{ code: 'REGISTRATION', line: 1, column: 1, message: 'Register once.' }];
+    const code = await model.code(plan.value, signal, { source: 'bad source', diagnostics });
+    expect(plan.value).toEqual(design);
+    expect(inputs[0]).toMatchObject({ store: false, input: [{ content: [
+      { type: 'input_text' }, { type: 'input_image', image_url: expect.stringMatching(/^data:image\/webp;base64,/) },
+    ] }] });
+    const coding = inputs[1]?.input[0]?.content;
+    expect(coding).toHaveLength(1);
+    expect(JSON.parse(coding?.[0]?.text ?? '')).toEqual({ design, repair: { source: 'bad source', diagnostics } });
+    expect(code).toMatchObject({ value: playable, usage: { inputTokens: 9, outputTokens: 10 } });
+  });
+
+  it('reports a stage deadline as a model timeout', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort());
+    try {
+      const model = responsesModel({
+        OPENAI_API_KEY: 'fixture', OPENAI_BASE_URL: 'http://localhost:12345/v1', OPENAI_MODEL: 'fixture',
+      }, async (_input, init) => {
+        init?.signal?.throwIfAborted();
+        throw new Error('Expected the stage deadline to have elapsed');
+      });
+      await expect(model.plan('移动游戏', null, new AbortController().signal)).rejects.toMatchObject({ code: 'MODEL_TIMEOUT' });
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+});
+
+describe('preview scope', () => {
+  it('expires and binds each signature to a version, game and signing key', () => {
+    const now = Date.UTC(2026, 11, 17);
+    const key = Buffer.alloc(32, 1);
+    const { manifestUrl } = issuePreview(key, 'http://127.0.0.1:8081', gameId, versionId, now);
+    const token = new URL(manifestUrl).pathname.split('/')[2] ?? '';
+    expect(verifyPreview(key, token, gameId, versionId, now + 599_999)).toBe(true);
+    expect(verifyPreview(key, token, gameId, versionId, now + 600_000)).toBe(false);
+    expect(verifyPreview(key, token, gameId, assetId, now)).toBe(false);
+    expect(verifyPreview(Buffer.alloc(32, 2), token, gameId, versionId, now)).toBe(false);
+    expect(isPackageFile('assets/player.webp')).toBe(true);
+    expect(isPackageFile('assets/other.js')).toBe(false);
+    expect(isPackageFile('assets/../game.js')).toBe(false);
+  });
+});

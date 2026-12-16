@@ -1,0 +1,133 @@
+{
+  "model": "real Responses",
+  "task": "timed collection",
+  "jobId": "709460d6-4b20-4ca6-a91e-b2a1074115e1",
+  "gameId": "41095398-2e8e-462e-b3c6-b543347f5e95",
+  "versionId": "4aa34e3e-d96e-47af-b603-38f81028c8e5",
+  "assetId": "1537e109-f8db-4aa8-901c-f5ae5f04aead",
+  "title": "彩色货仓",
+  "outcome": "挑战成功\n\n胜利：货物已收齐！\n\n得分 3",
+  "publishedAt": "2026-12-16T19:26:33.457Z",
+  "events": [
+    {
+      "attempt": 1,
+      "agent": "Worker",
+      "step": "checking_input",
+      "type": "claimed",
+      "summary": "Worker 已领取，开始检查任务输入。",
+      "durationMs": null,
+      "at": "2026-12-16T19:25:49.925Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Worker",
+      "step": "checking_input",
+      "type": "completed",
+      "summary": "已从对象存储读取图片并核对校验摘要。",
+      "durationMs": 3,
+      "at": "2026-12-16T19:25:49.936Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Planner",
+      "step": "planning",
+      "type": "started",
+      "summary": "正在结合创意与图片缩略图制定游戏规划。",
+      "durationMs": null,
+      "at": "2026-12-16T19:25:49.938Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Planner",
+      "step": "planning",
+      "type": "completed",
+      "summary": "已保存玩法、胜负条件和图像用途。",
+      "durationMs": 14076,
+      "at": "2026-12-16T19:26:04.044Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Coder",
+      "step": "coding",
+      "type": "started",
+      "summary": "正在根据已保存的规划生成游戏脚本。",
+      "durationMs": null,
+      "at": "2026-12-16T19:26:04.058Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Coder",
+      "step": "coding",
+      "type": "completed",
+      "summary": "已收到完整候选脚本。",
+      "durationMs": 26248,
+      "at": "2026-12-16T19:26:30.319Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Validator",
+      "step": "validating",
+      "type": "completed",
+      "summary": "游戏脚本通过语法、运行协议和素材引用校验。",
+      "durationMs": null,
+      "at": "2026-12-16T19:26:30.319Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Worker",
+      "step": "packaging",
+      "type": "started",
+      "summary": "正在构建版本运行包。",
+      "durationMs": null,
+      "at": "2026-12-16T19:26:30.336Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Worker",
+      "step": "uploading",
+      "type": "started",
+      "summary": "正在上传运行包并逐项回读校验。",
+      "durationMs": null,
+      "at": "2026-12-16T19:26:30.396Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Worker",
+      "step": "completed",
+      "type": "completed",
+      "summary": "运行包已回读校验并登记版本，可以预览。",
+      "durationMs": 40499,
+      "at": "2026-12-16T19:26:30.432Z"
+    }
+  ],
+  "runtimeRequests": [
+    {
+      "path": "/games/41095398-2e8e-462e-b3c6-b543347f5e95/versions/4aa34e3e-d96e-47af-b603-38f81028c8e5/cover.webp",
+      "status": 200
+    },
+    {
+      "path": "/games/41095398-2e8e-462e-b3c6-b543347f5e95/versions/4aa34e3e-d96e-47af-b603-38f81028c8e5/manifest.json",
+      "status": 200
+    },
+    {
+      "path": "/games/41095398-2e8e-462e-b3c6-b543347f5e95/versions/4aa34e3e-d96e-47af-b603-38f81028c8e5/index.html",
+      "status": 200
+    },
+    {
+      "path": "/games/41095398-2e8e-462e-b3c6-b543347f5e95/versions/4aa34e3e-d96e-47af-b603-38f81028c8e5/runtime.css",
+      "status": 200
+    },
+    {
+      "path": "/games/41095398-2e8e-462e-b3c6-b543347f5e95/versions/4aa34e3e-d96e-47af-b603-38f81028c8e5/assets/1537e109-f8db-4aa8-901c-f5ae5f04aead.png",
+      "status": 200
+    },
+    {
+      "path": "/games/41095398-2e8e-462e-b3c6-b543347f5e95/versions/4aa34e3e-d96e-47af-b603-38f81028c8e5/runtime-shell.js",
+      "status": 200
+    },
+    {
+      "path": "/games/41095398-2e8e-462e-b3c6-b543347f5e95/versions/4aa34e3e-d96e-47af-b603-38f81028c8e5/game.js",
+      "status": 200
+    }
+  ]
+}
