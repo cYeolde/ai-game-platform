@@ -58,10 +58,3 @@ export async function isPublishedVersion(database: Pool, gameId: string, version
   );
   return result.rowCount === 1;
 }
-
-export async function isReadyVersion(database: Pool, gameId: string, versionId: string) {
-  const result = await database.query(`
-    SELECT 1 FROM game_versions WHERE game_id = $1 AND id = $2 AND status = 'ready' AND manifest_key = $3
-  `, [gameId, versionId, versionPrefix(gameId, versionId) + 'manifest.json']);
-  return result.rowCount === 1;
-}

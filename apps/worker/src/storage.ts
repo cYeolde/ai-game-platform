@@ -11,6 +11,12 @@ export type Asset = {
   byte_size: number; sha256: string; width: number; height: number; bytes: Buffer;
 };
 
+export class RetryableStorageError extends Error {
+  constructor(readonly code: 'ASSET_READ_INTERRUPTED' | 'PACKAGE_UPLOAD_INTERRUPTED', readonly summary: string) {
+    super(summary);
+  }
+}
+
 export function sha256(bytes: string | Uint8Array) {
   return createHash('sha256').update(bytes).digest('hex');
 }
@@ -60,9 +66,11 @@ export async function readAsset(database: Pool, storage: Storage, job: Claim, si
     if (!body || sha256(body) !== asset.sha256) throw unavailable();
     return { ...asset, bytes: body };
   } catch (error) {
+    signal.throwIfAborted();
+    if (error instanceof GenerationError) throw error;
     if (missingObject(error)) throw unavailable();
     if (deniedObject(error)) throw new GenerationError('STORAGE_ACCESS_DENIED', 'Worker 无法读取素材存储。');
-    throw error;
+    throw new RetryableStorageError('ASSET_READ_INTERRUPTED', '素材存储连接中断或读取超时，将在下一次领取时重试。');
   }
 }
 

@@ -15,6 +15,13 @@ export function previewPrefix(token: string, gameId: string, versionId: string) 
   return 'preview/' + token + '/' + versionPrefix(gameId, versionId);
 }
 
+export const previewTokenPattern = /^[1-9][0-9]{8,11}\.[a-f0-9]{32}\.[A-Za-z0-9_-]{43}$/;
+
+export function readPreviewToken(pathname: string) {
+  const [, route, token] = pathname.split('/', 4);
+  return route === 'preview' && token && previewTokenPattern.test(token) ? token : undefined;
+}
+
 export function isPackageFile(path: string) {
   return /^(?:manifest\.json|index\.html|runtime-shell\.js|game\.js|runtime\.css|cover\.(?:png|jpe?g|webp|svg)|assets\/[a-zA-Z0-9_-]+\.(?:png|jpe?g|webp))$/.test(path);
 }
@@ -42,6 +49,7 @@ export const manifestSchema = z.strictObject({
   title: z.string().min(1).max(120),
   instructions: z.string().min(1).max(1000),
   cover: packagePathSchema,
+  assetDrawConfirmation: z.literal(true).optional(),
   assets: z.record(identifier, z.strictObject({
     path: packagePathSchema,
     mediaType: z.enum(['image/png', 'image/jpeg', 'image/webp']),
@@ -71,6 +79,7 @@ export const gameDetailSchema = gameCardSchema.extend({
 const session = z.uuid();
 export const runtimeMessageSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('ready'), session }),
+  z.strictObject({ type: z.literal('asset-drawn'), session }),
   z.strictObject({ type: z.literal('runtime-error'), session }),
   z.strictObject({
     type: z.literal('game-over'),

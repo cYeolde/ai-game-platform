@@ -126,7 +126,7 @@ try {
     '  }',
     '} finally { client.destroy(); }',
   ].join('\n');
-  const seedKey = 'games/10000000-0000-4000-8000-000000000001/versions/20000000-0000-4000-8000-000000000002/manifest.json';
+  const seedKey = 'games/10000000-0000-4000-8000-000000000001/versions/20000000-0000-4000-8000-000000000003/manifest.json';
   for (const [service, key, action] of [
     ['api', draft.object_key, 'anonymous'], ['api', draft.object_key, 'read'], ['api', seedKey, 'write'],
     ['worker', seedKey, 'read-ok'], ['worker', draft.object_key, 'write'], ['runtime', draft.object_key, 'read'],
@@ -171,7 +171,7 @@ try {
   await expect.poll(async () => (await readInterrupted()).error?.code, { timeout: 40_000, intervals: [1000] })
     .toBe('ASSET_UNAVAILABLE');
   const interruptedEvents = (await readInterrupted()).events.map(({ type }) => type);
-  assert.deepEqual(interruptedEvents, ['claimed', 'reclaimed', 'failed']);
+  assert.deepEqual(interruptedEvents, ['claimed', 'retryable_error', 'reclaimed', 'failed']);
 
   // Simulate passage of time by expiring only the test account in PostgreSQL.
   sql("UPDATE sessions SET expires_at = now() - interval '1 second' WHERE user_id = $1", user.id);

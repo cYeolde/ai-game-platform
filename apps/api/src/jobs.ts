@@ -26,21 +26,52 @@ export function registerJobs(api: FastifyInstance, database: Pool, webOrigin: st
     const user = await requireUser(database, request);
     const input = jobInput.safeParse(request.body);
     if (!input.success) throw new RequestError(400, 'INVALID_JOB', '请输入 1–4000 个字符的游戏创意。');
+    const submission = z.uuid().optional().safeParse(request.headers['idempotency-key']);
+    if (!submission.success) throw new RequestError(400, 'INVALID_SUBMISSION_ID', '提交标识无效。');
 
     const jobId = randomUUID();
     const gameId = randomUUID();
-    const { rowCount } = await database.query(`
-      WITH draft AS (
-        INSERT INTO games (id, author_id, slug)
-        SELECT $1, $2, $3
-        WHERE $4::uuid IS NULL OR EXISTS (SELECT 1 FROM assets WHERE id = $4 AND user_id = $2)
-        RETURNING id
-      )
-      INSERT INTO generation_jobs (id, user_id, game_id, prompt, asset_id)
-      SELECT $5, $2, draft.id, $6, $4 FROM draft
-    `, [gameId, user.id, `game-${gameId}`, input.data.assetId ?? null, jobId, input.data.prompt]);
-    if (!rowCount) throw new RequestError(404, 'ASSET_NOT_FOUND', '找不到可使用的素材。');
-    return reply.code(202).send({ jobId });
+    const assetId = input.data.assetId?.toLowerCase() ?? null;
+    const connection = await database.connect();
+    let failed = false;
+    try {
+      await connection.query('BEGIN');
+      await connection.query('SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE', [user.id]);
+      const { rows: [existing] } = await connection.query<{ id: string; prompt: string; asset_id: string | null }>(`
+        SELECT id, prompt, asset_id FROM generation_jobs WHERE user_id = $1 AND submission_id = $2
+      `, [user.id, submission.data ?? null]);
+      if (existing) {
+        if (existing.prompt !== input.data.prompt || existing.asset_id !== assetId) {
+          throw new RequestError(409, 'SUBMISSION_CONFLICT', '此提交标识已用于另一份创意。');
+        }
+        await connection.query('COMMIT');
+        return reply.code(202).send({ jobId: existing.id });
+      }
+      const { rows: [quota] } = await connection.query<{ blocked: boolean }>(`
+        SELECT (SELECT count(*) FROM generation_jobs WHERE user_id = $1 AND status IN ('pending', 'running')) >= 2
+            OR (SELECT count(*) FROM generation_jobs WHERE user_id = $1
+                  AND created_at > clock_timestamp() - interval '1 hour') >= 10 AS blocked
+      `, [user.id]);
+      if (quota?.blocked) throw new RequestError(429, 'JOB_LIMIT_REACHED', '已达到生成任务上限，请稍后再试。');
+      const { rowCount } = await connection.query(`
+        WITH draft AS (
+          INSERT INTO games (id, author_id, slug)
+          SELECT $1, $2, $3
+          WHERE $4::uuid IS NULL OR EXISTS (SELECT 1 FROM assets WHERE id = $4 AND user_id = $2)
+          RETURNING id
+        )
+        INSERT INTO generation_jobs (id, user_id, game_id, prompt, asset_id, submission_id)
+        SELECT $5, $2, draft.id, $6, $4, $7 FROM draft
+      `, [gameId, user.id, `game-${gameId}`, assetId, jobId, input.data.prompt, submission.data ?? null]);
+      if (!rowCount) throw new RequestError(404, 'ASSET_NOT_FOUND', '找不到可使用的素材。');
+      await connection.query('COMMIT');
+      return reply.code(202).send({ jobId });
+    } catch (error) {
+      await connection.query('ROLLBACK').catch(() => { failed = true; });
+      throw error;
+    } finally {
+      connection.release(failed);
+    }
   });
 
   api.get<{ Params: { id: string } }>('/api/jobs/:id', async (request, reply) => {

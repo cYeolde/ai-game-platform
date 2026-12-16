@@ -17,13 +17,16 @@ async function revoke() {
     const { rows: [game] } = await connection.query<{ published_version_id: string | null }>(
       'SELECT published_version_id FROM games WHERE id = $1 FOR UPDATE', [gameId],
     );
-    if (!game || game.published_version_id !== versionId.toLowerCase()) return false;
+    if (!game) return false;
     const { rowCount } = await connection.query(`
       UPDATE game_versions SET status = 'revoked', revoked_at = clock_timestamp(), revocation_reason = $3
        WHERE game_id = $1 AND id = $2 AND status = 'ready'
     `, [gameId, versionId, reason]);
     if (rowCount !== 1) return false;
-    await connection.query('UPDATE games SET published_version_id = NULL, published_at = NULL WHERE id = $1', [gameId]);
+    await connection.query(`
+      UPDATE games SET published_version_id = NULL, published_at = NULL
+       WHERE id = $1 AND published_version_id = $2
+    `, [gameId, versionId]);
     await connection.query('COMMIT');
     return true;
   } finally {
@@ -33,9 +36,9 @@ async function revoke() {
 }
 
 try {
-  if (await revoke()) console.info('Revoked published version', { gameId, versionId });
+  if (await revoke()) console.info('Revoked game version', { gameId, versionId });
   else {
-    console.error('Game does not point to the expected ready version');
+    console.error('Game does not contain the expected ready version');
     process.exitCode = 1;
   }
 } catch {

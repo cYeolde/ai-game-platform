@@ -2,7 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import { publishInput } from '../../../packages/contracts/src/create.js';
-import { issuePreview, readPreviewKey } from '../../../packages/platform/src/preview.js';
+import { previewTokenPattern } from '../../../packages/contracts/src/play.js';
+import { issuePreview, previewTokenHash, readPreviewKey, verifyPreview } from '../../../packages/platform/src/preview.js';
 import { protectMutation, requireUser } from './auth.js';
 import { RequestError } from './request-errors.js';
 
@@ -24,7 +25,38 @@ export function registerGameMutations(api: FastifyInstance, database: Pool, web:
     if (!version) throw missing();
     if (version.status !== 'ready') throw unavailable();
     if (!previewKey) throw new RequestError(503, 'PREVIEW_UNAVAILABLE', '预览服务尚未配置。');
-    return issuePreview(previewKey, runtime, version.game_id, version.id);
+    const { token, ...preview } = issuePreview(previewKey, runtime, version.game_id, version.id);
+    const grant = await database.query(`
+      WITH expired AS (
+        DELETE FROM preview_grants WHERE session_hash = $2 AND expires_at <= clock_timestamp()
+      )
+      INSERT INTO preview_grants (token_hash, session_hash, game_id, version_id, expires_at)
+      SELECT $1, token_hash, $3, $4, $5 FROM sessions
+       WHERE token_hash = $2 AND expires_at > clock_timestamp()
+    `, [previewTokenHash(token), user.sessionHash, version.game_id, version.id, preview.expiresAt]);
+    if (!grant.rowCount) throw new RequestError(401, 'AUTH_REQUIRED', '请先登录。');
+    return preview;
+  });
+
+  api.post('/api/games/:gameId/versions/:versionId/preview/confirm', { bodyLimit: 512 }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    protectMutation(request, web);
+    const user = await requireUser(database, request);
+    const ids = versionIds.safeParse(request.params);
+    const proof = z.strictObject({ token: z.string().regex(previewTokenPattern) }).safeParse(request.body);
+    if (!ids.success || !proof.success || !previewKey ||
+        !verifyPreview(previewKey, proof.data.token, ids.data.gameId, ids.data.versionId)) throw missing();
+    const { rowCount } = await database.query(`
+      UPDATE preview_grants p SET confirmed_at = COALESCE(p.confirmed_at, clock_timestamp())
+        FROM games g, game_versions v, sessions s
+       WHERE p.token_hash = $1 AND p.session_hash = $2 AND p.game_id = $3 AND p.version_id = $4
+         AND p.expires_at > clock_timestamp() AND p.entry_served_at IS NOT NULL
+         AND s.token_hash = p.session_hash AND s.expires_at > clock_timestamp()
+         AND g.id = p.game_id AND g.author_id = $5
+         AND v.game_id = p.game_id AND v.id = p.version_id AND v.status = 'ready'
+    `, [previewTokenHash(proof.data.token), user.sessionHash, ids.data.gameId, ids.data.versionId, user.id]);
+    if (!rowCount) throw missing();
+    return reply.code(204).send();
   });
 
   api.post('/api/games/:gameId/publish', { bodyLimit: 2048 }, async (request, reply) => {
@@ -56,6 +88,13 @@ export function registerGameMutations(api: FastifyInstance, database: Pool, web:
       }
       let publishedAt = game.published_at;
       if (!publishedAt) {
+        const { rowCount } = await connection.query(`
+          SELECT 1 FROM preview_grants p JOIN sessions s ON s.token_hash = p.session_hash
+           WHERE p.game_id = $1 AND p.version_id = $2 AND p.session_hash = $3
+             AND p.confirmed_at IS NOT NULL AND p.expires_at > clock_timestamp()
+             AND s.expires_at > clock_timestamp()
+        `, [game.id, version.id, user.sessionHash]);
+        if (!rowCount) throw new RequestError(409, 'PREVIEW_REQUIRED', '请重新完成预览后发布。');
         const { rows: [updated] } = await connection.query<{ published_at: Date }>(`
           UPDATE games SET published_version_id = $2, published_at = clock_timestamp()
            WHERE id = $1 RETURNING published_at

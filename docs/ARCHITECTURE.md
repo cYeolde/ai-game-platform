@@ -53,8 +53,10 @@ flowchart LR
 - `generation_checkpoints` 保存规划、最近候选、校验诊断、已通过的摘要和规则版本。Worker 在发起修复前持久化保留序号，每个任务最多消耗两次。进程中断后复用已提交的工件。`agent_events` 记录各阶段、耗时和模型返回的可用 token 用量。浏览器只展示受控摘要。
 - Acorn Validator 核验单次注册、同步回调、局部绑定、受限语法与绘图、素材引用以及静态执行成本。Worker 只解析源码。通过后的源码与固定 HTML、Shell、CSS、manifest、封面及登记素材组成版本包。自带素材的封面转码为 WebP，无素材的封面由固定 SVG 模板生成。
 - `generation_package_attempts` 在上传前保存候选版本。每次领取使用独立对象前缀，Worker 逐项读回核对 MIME、长度和 SHA-256。数据库短事务检查当前领取，写入 `ready` 版本、成功状态和完成事件。候选版本无引用时，可用任务领取序号和版本记录核查孤立前缀。数据库提交结果不明时先按结果版本对账。维护清理应等待旧领取失效及在途请求结束。
-- `GET /api/games/:gameId/versions/:versionId/preview` 要求作者会话和就绪版本，返回有效期 10 分钟的签名 manifest 路径。`POST /api/games/:gameId/publish` 校验作者、请求来源和版本，用行锁事务更新公开指针与发布时间。重复发布同一版本返回首次发布时间。Home、Play 和公开 Runtime 从当前发布指针读取。维护者可撤下指定发布版本，数据库保留原因和时间。
-- API 与 Runtime 共享独立预览签名密钥。Runtime 对 manifest、HTML、脚本、样式和图像分别验签并查版本，包内相对路径保留签名前缀。预览与公开 Play 复用 `sandbox="allow-scripts"`、版本范围 CSP、Shell 消息校验和等待超时。预览地址具有短期持有者权限。Runtime 响应禁止缓存与 Referrer，服务日志记录去除签名的对象键。撤下后两条路径均拒绝后续请求。
+- `POST /api/jobs` 在账号行锁内检查配额。每个账号最多有 2 个排队或运行的任务，每小时最多接受 10 个新任务。Create 重试未确认的提交时复用 `Idempotency-Key` 和已上传素材 ID。存储中断按阶段保存可重试错误，领取用尽后用仍适用的阶段错误解释终态。
+- `GET /api/games/:gameId/versions/:versionId/preview` 要求作者会话和就绪版本，返回有效期 10 分钟的签名 manifest 路径。Runtime 记录预览入口已读取。Web 收到对应 iframe 的就绪消息后通过 `POST /api/games/:gameId/versions/:versionId/preview/confirm` 提交确认。首次发布在游戏行锁事务内核对同一会话、版本和有效确认。重复发布同一版本返回首次发布时间。预览确认依赖可信 Web 客户端报告，服务端可核实入口已读取。Home、Play 和公开 Runtime 从当前发布指针读取。维护者可撤销已就绪的草稿或已发布版本，数据库保留原因和时间。
+- API 与 Runtime 共享独立预览签名密钥。每份签名有独立随机值。Runtime 对包内每一文件分别验签，并查询版本和签发会话是否仍有效。持有地址的浏览器在签发会话有效期间可以读取对象，退出该会话或撤销版本会拒绝后续访问。Runtime 禁用缓存与 Referrer，服务日志记录去掉签名的对象键。部署时应对代理访问日志中的签名路径做脱敏。
+- 预览与公开 Play 复用 `sandbox="allow-scripts"`、版本范围 CSP、Shell 消息校验和等待超时。Shell 约束每帧绘图调用、绘图参数和持久游戏状态大小。对新生成的附图版本，Web 等待 Shell 报告有正面积的附图绘制与画布相交后才提交确认。实际素材像素和玩法结果由浏览器验收。旧版本继续使用上传时的 Shell。
 - API 的对象存储身份只负责上传素材。Worker 读取 `uploads/*`，写入和回读 `games/*`。Runtime 只读 `games/*`。Compose 内的服务当前共用数据库角色，应用通过权限查询和数据库约束隔离作者操作。沙箱和静态预算约束脚本执行，浏览器硬 CPU 配额仍属已知问题。
 - [P3 联调记录](evidence/p3/README.md)包含真实 PostgreSQL、MinIO 和浏览器验证。测试专用 Responses 替身仅通过独立 Compose 配置启用，任务事件和 Worker 日志会标识。两种真实模型玩法均完成预览、发布和访客游玩。
 

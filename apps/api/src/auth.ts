@@ -11,7 +11,7 @@ const cookieName = 'game_session';
 const sessionSeconds = 7 * 24 * 60 * 60;
 const dummyPasswordHash = '0'.repeat(32) + ':' + '0'.repeat(128);
 
-function sessionTokenHash(request: FastifyRequest) {
+export function sessionTokenHash(request: FastifyRequest) {
   const cookie = request.headers.cookie?.match(/(?:^|;\s*)game_session=([a-f0-9]{64})(?:;|$)/);
   return cookie?.[1] ? hashToken(cookie[1]) : null;
 }
@@ -36,9 +36,11 @@ async function readSession(database: Pool, tokenHash: string | null) {
 }
 
 export async function requireUser(database: Pool, request: FastifyRequest) {
-  const user = await readSession(database, sessionTokenHash(request));
+  const sessionHash = sessionTokenHash(request);
+  if (!sessionHash) throw new RequestError(401, 'AUTH_REQUIRED', '请先登录。');
+  const user = await readSession(database, sessionHash);
   if (!user) throw new RequestError(401, 'AUTH_REQUIRED', '请先登录。');
-  return user;
+  return { ...user, sessionHash };
 }
 
 export function protectMutation(request: FastifyRequest, webOrigin: string) {

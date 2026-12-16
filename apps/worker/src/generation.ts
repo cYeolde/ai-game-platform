@@ -8,7 +8,7 @@ import { beginUpload, commitVersion, readCheckpoint, recordProgress, reserveRepa
 import type { Claim, Progress } from './queue.js';
 import { GenerationError } from './responses.js';
 import type { Model, PlanningImage } from './responses.js';
-import { readAsset, sha256 } from './storage.js';
+import { readAsset, RetryableStorageError, sha256 } from './storage.js';
 import type { Asset, Storage } from './storage.js';
 import { buildPackage, uploadPackage } from './package.js';
 import { validateGame, validatorVersion } from './validator.js';
@@ -125,6 +125,12 @@ export async function generate(database: Pool, storage: Storage, model: Model, j
     if (committed) console.info('Worker committed version', { jobId: job.id, versionId, attempt: job.attempts });
   } catch (error) {
     if (signal.aborted || error === checkpointLost) return;
+    if (error instanceof RetryableStorageError) {
+      await recordProgress(database, job, {
+        step, agent, type: 'retryable_error', summary: error.summary, retryErrorCode: error.code,
+        durationMs: Math.round(performance.now() - started),
+      });
+    }
     if (error instanceof GenerationError) {
       await recordProgress(database, job, {
         step, agent, type: 'failed', summary: error.message, errorCode: error.code,

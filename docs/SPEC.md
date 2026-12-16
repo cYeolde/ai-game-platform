@@ -68,7 +68,7 @@ Web 与 Runtime 使用不同主机名。Runtime 独立提供游戏文件，不�
 | `POST /api/auth/register`、`POST /api/auth/login`、`GET /api/auth/session`、`POST /api/auth/logout` | 注册或登录建立会话，退出撤销。非法表单、重复邮箱和认证失败有明确 UI 反馈 |
 | `POST /api/assets` | 接收单张图片，完成类型、体积、解码和所有权检查后返回 `assetId` |
 | `POST /api/jobs`、`GET /api/jobs/:id` | 发送创意和素材 ID 后返回 `202` 与 `jobId`。按所有权返回当前步骤、事件摘要、结果和错误。Create 每 1–2 秒轮询，终态停止，URL 保留任务 ID 方便刷新恢复 |
-| `GET /api/games/:gameId/versions/:versionId/preview`、`POST /api/games/:gameId/publish` | 校验版本归属、构建就绪及作者身份。预览返回短期运行地址。发布请求指定版本，同一版本重复发布返回同一结果 |
+| `GET /api/games/:gameId/versions/:versionId/preview`、`POST /api/games/:gameId/versions/:versionId/preview/confirm`、`POST /api/games/:gameId/publish` | 预览为作者会话签发短期运行地址。入口读取后，Web 在验证 Shell 消息后确认预览。首次发布在事务内校验当前会话的有效确认，重复发布同一版本返回同一结果 |
 | `GET /api/games`、`GET /api/games/:slug` | 公开读取已发布游戏与指定发布版本的元信息、玩法和 manifest 地址 |
 | `POST /api/play-events` | 公开 Play 的 Web 父页上报，允许访客调用。校验游戏与发布版本、事件字段和大小，限流并幂等写入，成功返回 `204`。预览沿用任务和运行日志 |
 

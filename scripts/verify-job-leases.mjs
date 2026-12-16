@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { Pool } from 'pg';
 import { beginUpload, claimJob, commitVersion, readCheckpoint, recordProgress, renewLease, reserveRepair, saveCandidate, savePlan } from './dist/apps/worker/src/queue.js';
+import { generate } from './dist/apps/worker/src/generation.js';
+import { responsesModel } from './dist/apps/worker/src/responses.js';
+import { validateGame } from './dist/apps/worker/src/validator.js';
+import { connectStorage } from './dist/packages/platform/src/config.js';
 
 const schema = 'lease_test_' + randomUUID().replaceAll('-', '');
 const admin = new Pool();
@@ -12,7 +16,7 @@ const maxAttempts = 3;
 
 try {
   await admin.query('CREATE SCHEMA ' + schema);
-  for (const name of ['001_published_games.sql', '002_auth_and_jobs.sql', '003_generation_and_publish.sql']) {
+  for (const name of (await readdir('db/migrations')).filter((file) => /^\d+_.+\.sql$/.test(file)).sort()) {
     await database.query(await readFile('db/migrations/' + name, 'utf8'));
   }
   const userId = randomUUID();
@@ -53,6 +57,10 @@ try {
   await expireLease(second);
   const third = await take();
   assert.equal(third?.attempts, 3);
+  assert.equal(await recordProgress(database, third, {
+    step: 'checking_input', type: 'retryable_error', summary: 'Storage unavailable', durationMs: 10,
+    retryErrorCode: 'ASSET_READ_INTERRUPTED',
+  }), true);
   await expireLease(third);
   assert.equal(await take(), null);
   assert.equal(await recordProgress(database, third, terminalWrite), false);
@@ -64,10 +72,10 @@ try {
   `, [jobId]);
   const { rows: events } = await database.query('SELECT attempt, event_type FROM agent_events WHERE job_id = $1 ORDER BY id', [jobId]);
   assert.deepEqual(final, {
-    status: 'failed', attempts: 3, error_code: 'WORKER_RETRY_EXHAUSTED', lease_cleared: true, claim_cleared: true,
+    status: 'failed', attempts: 3, error_code: 'ASSET_READ_INTERRUPTED', lease_cleared: true, claim_cleared: true,
   });
   assert.deepEqual(events.map((event) => [event.attempt, event.event_type]),
-    [[1, 'claimed'], [2, 'reclaimed'], [3, 'reclaimed'], [3, 'failed']]);
+    [[1, 'claimed'], [2, 'reclaimed'], [3, 'reclaimed'], [3, 'retryable_error'], [3, 'failed']]);
   const versionJobId = randomUUID();
   const versionGameId = randomUUID();
   await database.query("INSERT INTO games (id, author_id, slug) VALUES ($1, $2, 'generation-lease-test')", [versionGameId, userId]);
@@ -115,9 +123,41 @@ try {
   assert.deepEqual(stored, {
     result_version_id: committedVersion, status: 'succeeded', published_version_id: null, versions: 1, package_attempts: 2,
   });
+
+  const rejectedGameId = randomUUID();
+  const rejectedJobId = randomUUID();
+  await database.query("INSERT INTO games (id, author_id, slug) VALUES ($1, $2, 'rejected-game')", [rejectedGameId, userId]);
+  await database.query("INSERT INTO generation_jobs (id, user_id, game_id, prompt) VALUES ($1, $2, $3, 'Generate')",
+    [rejectedJobId, userId, rejectedGameId]);
+  const rejected = await take();
+  assert.equal(rejected?.id, rejectedJobId);
+  assert.equal(await savePlan(database, rejected, plan, event), true);
+  const rejectedEvent = { ...event, type: 'rejected' };
+  for (const [revision, source] of ['let x = ;', 'defineGame({});', 'const x = 1;'].entries()) {
+    if (revision) assert.equal(await reserveRepair(database, rejected, revision, { ...event, type: 'started' }), true);
+    const diagnostics = validateGame(source, null);
+    assert.equal(diagnostics.length, 1);
+    assert.equal(await saveCandidate(database, rejected, {
+      source, revision, diagnostics, digest: null, validatorVersion: null,
+    }, rejectedEvent), true);
+  }
+  const storage = connectStorage();
+  try {
+    await generate(database, storage, responsesModel(), rejected, new AbortController().signal);
+  } finally {
+    storage.client.destroy();
+  }
+  const { rows: [exhausted] } = await database.query(`
+    SELECT j.status, j.error_code, j.result_version_id, c.repairs_reserved,
+           (SELECT count(*)::int FROM game_versions WHERE source_job_id = j.id) AS versions
+      FROM generation_jobs j JOIN generation_checkpoints c ON c.job_id = j.id WHERE j.id = $1
+  `, [rejectedJobId]);
+  assert.deepEqual(exhausted, {
+    status: 'failed', error_code: 'VALIDATION_FAILED', result_version_id: null, repairs_reserved: 2, versions: 0,
+  });
   console.log(JSON.stringify({
     parallelClaims: claims.length, staleWritesRejected: true, final, events,
-    repairReservationsSurviveReclaim: true, unpublishedAtomicVersion: stored,
+    repairReservationsSurviveReclaim: true, unpublishedAtomicVersion: stored, exhausted,
   }, null, 2));
 } finally {
   await database.end();

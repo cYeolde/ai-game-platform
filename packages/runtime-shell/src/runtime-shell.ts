@@ -27,7 +27,7 @@
   if (!parentOrigin || parentOrigin.origin !== webOrigin || !['http:', 'https:'].includes(parentOrigin.protocol)) return;
   const targetOrigin = parentOrigin.origin;
 
-  type Event = { type: 'ready' | 'runtime-error' } | ({ type: 'game-over' } & Outcome);
+  type Event = { type: 'ready' | 'asset-drawn' | 'runtime-error' } | ({ type: 'game-over' } & Outcome);
   function send(event: Event) {
     window.parent.postMessage({ ...event, session }, targetOrigin);
   }
@@ -51,8 +51,24 @@
         await image.decode();
         return Object.freeze({ id: assetId, mediaType, width: image.naturalWidth, height: image.naturalHeight });
       }));
-      const draw = createDraw(context, images);
+      let drewAsset = false;
+      let reportedAsset = false;
+      let drawCalls = 0;
+      const draw = createDraw(context, images, () => { drewAsset = true; }, () => {
+        if (++drawCalls > 2048) throw new Error('Too many drawing calls');
+      });
       const state = game.init(Object.freeze({ width, height, seed: 42, assets: Object.freeze(assets) }));
+      function render() {
+        checkState(state);
+        drewAsset = false;
+        drawCalls = 0;
+        game.render(state, draw);
+        checkState(state);
+        if (drewAsset && !reportedAsset) {
+          send({ type: 'asset-drawn' });
+          reportedAsset = true;
+        }
+      }
       const keys = new Set<string>();
       const pointer = { x: width / 2, y: height / 2, down: false };
       const allowedKeys = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a', 'd', 'w', 's', ' ']);
@@ -82,7 +98,7 @@
       canvas.addEventListener('pointermove', locatePointer);
       canvas.addEventListener('lostpointercapture', () => { pointer.down = false; });
 
-      game.render(state, draw);
+      render();
       canvas.focus();
       send({ type: 'ready' });
       let lastFrame = performance.now();
@@ -94,7 +110,7 @@
             keys: Object.freeze([...keys]),
             pointer: Object.freeze({ ...pointer }),
           }));
-          game.render(state, draw);
+          render();
           if (result) {
             if (result.outcome !== 'win' && result.outcome !== 'lose') throw new Error('Invalid outcome');
             const score = Number.isFinite(result.score) ? result.score : undefined;
@@ -121,23 +137,64 @@
     }
   }, { once: true });
 
-  function createDraw(context: CanvasRenderingContext2D, images: ReadonlyMap<string, HTMLImageElement>): Draw {
+  function checkState(state: unknown) {
+    const visited = new Set<object>();
+    const pending = [state];
+    let remaining = 2048;
+    let textRemaining = 32_768;
+    while (pending.length) {
+      if (--remaining < 0) throw new Error('Game state is too large');
+      const value = pending.pop();
+      if (typeof value === 'string') {
+        textRemaining -= value.length;
+        if (textRemaining < 0) throw new Error('Game state text is too large');
+      }
+      if (!value || typeof value !== 'object' || visited.has(value)) continue;
+      if (Array.isArray(value) && value.length > 128) throw new Error('Game state array is too large');
+      visited.add(value);
+      const fields = Object.values(value);
+      if (pending.length + fields.length > remaining) throw new Error('Game state is too large');
+      for (const field of fields) pending.push(field);
+    }
+  }
+
+  function createDraw(
+    context: CanvasRenderingContext2D, images: ReadonlyMap<string, HTMLImageElement>,
+    assetDrawn: () => void, countCall: () => void,
+  ): Draw {
+    function checkGeometry(...values: number[]) {
+      countCall();
+      if (values.some((value) => !Number.isFinite(value) || Math.abs(value) > 16_384)) {
+        throw new Error('Invalid drawing coordinates');
+      }
+    }
+    function checkColor(value: string) {
+      if (typeof value !== 'string' || value.length > 120) throw new Error('Invalid drawing color');
+    }
     return Object.freeze<Draw>({
       clear(color) {
+        countCall();
+        checkColor(color);
         context.fillStyle = color;
         context.fillRect(0, 0, context.canvas.width, context.canvas.height);
       },
       rect(x, y, width, height, color) {
+        checkGeometry(x, y, width, height);
+        checkColor(color);
         context.fillStyle = color;
         context.fillRect(x, y, width, height);
       },
       circle(x, y, radius, color) {
+        checkGeometry(x, y, radius);
+        checkColor(color);
         context.fillStyle = color;
         context.beginPath();
         context.arc(x, y, radius, 0, Math.PI * 2);
         context.fill();
       },
       line(x1, y1, x2, y2, color, width = 1) {
+        checkGeometry(x1, y1, x2, y2, width);
+        checkColor(color);
         context.strokeStyle = color;
         context.lineWidth = width;
         context.beginPath();
@@ -146,14 +203,21 @@
         context.stroke();
       },
       text(value, x, y, color, size = 16) {
+        checkGeometry(x, y, size);
+        checkColor(color);
+        if (typeof value !== 'string' && typeof value !== 'number') throw new Error('Invalid drawing text');
+        if (String(value).length > 512 || size < 1 || size > 256) throw new Error('Invalid drawing text size');
         context.fillStyle = color;
         context.font = `600 ${size}px system-ui, sans-serif`;
         context.fillText(value, x, y);
       },
       image(id, x, y, width, height) {
+        checkGeometry(x, y, width, height);
         const image = images.get(id);
         if (!image) throw new Error('Unknown asset');
+        if (width <= 0 || height <= 0) throw new Error('Invalid drawing image dimensions');
         context.drawImage(image, x, y, width, height);
+        if (x < context.canvas.width && y < context.canvas.height && x + width > 0 && y + height > 0) assetDrawn();
       },
     });
   }

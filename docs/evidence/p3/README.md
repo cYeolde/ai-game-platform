@@ -40,3 +40,11 @@ P3_TEST_FIXTURE=1 npm run test:e2e -- --grep-invert 'P3 real Responses' --worker
 ```
 
 自定义端口时同步设置 `WEB_ORIGIN`、`RUNTIME_ORIGIN`、`PLAYWRIGHT_BASE_URL` 和 `PLAYWRIGHT_RUNTIME_ORIGIN`。本机已有 Chrome 时可设置 `PLAYWRIGHT_CHANNEL=chrome`。
+
+## 工程复核
+
+- Node 22 容器执行 `npm ci`、lint、类型检查和构建通过。实际 Validator、预览签名和 Play 协议共 15 项通过。
+- 在独立的 Compose 项目和 PostgreSQL schema 中验证迁移 004、领取与旧领取拒写、可重试存储错误的终态，以及两次修复均被拒绝时任务失败且无版本。后者用实际 Validator 校验三份代码样本，再由 Worker 从终态检查点继续，验证数据库状态。
+- 使用真实 Chrome、PostgreSQL 和 MinIO 复跑 5 项访客游玩、会话、拥有者权限与图片检查。并发提交验证同一幂等键返回同一任务，变更内容返回 409，第三个活跃任务返回 429。撤下样例后重跑初始化，公开指针仍为空。
+- 真实 Responses 和 Chrome 端到端 2 项通过，《轨道闪避》存活 6 秒获胜，《彩色货仓》检出附图的画布像素并收齐 3 件货物。两个版本均经私有预览、发布及访客游玩。测试同时验证预览前发布返回 409、跨会话确认拒绝、退出导致旧地址失效，以及同版本重复发布响应一致。两份通过的候选均在首轮通过 Validator。
+- `scripts/verify-p2-recovery.mjs` 在独立 Compose 中暂停 MinIO 并强制结束 Worker，验证租约续期、第二次领取和终态停止轮询。另一次存储中断真实产生 `retryable_error` 事件，恢复后缺失素材以 `ASSET_UNAVAILABLE` 结束。

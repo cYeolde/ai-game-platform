@@ -17,6 +17,7 @@ export function Create({ onSessionExpired }: { onSessionExpired: () => void }) {
   const jobId = params.get('job');
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
+  const submission = useRef<{ id: string; assetId?: string } | null>(null);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -29,16 +30,20 @@ export function Create({ onSessionExpired }: { onSessionExpired: () => void }) {
     try {
       const draft = jobInput.safeParse({ prompt: input.get('prompt') });
       if (!draft.success) throw new ApiError(400, '请输入 1–4000 个字符的有效游戏创意。');
-      let assetId: string | undefined;
-      if (image instanceof File && image.name) {
+      const attempt = submission.current ??= { id: crypto.randomUUID() };
+      if (!attempt.assetId && image instanceof File && image.name) {
         if (image.size > maxImageBytes) throw new ApiError(413, '图片不能超过 5 MiB。');
         const body = new FormData();
         body.append('image', image);
-        assetId = assetResponse.parse(await requestApi('/api/assets', { method: 'POST', body })).assetId;
+        attempt.assetId = assetResponse.parse(await requestApi('/api/assets', { method: 'POST', body })).assetId;
       }
-      const response = await requestApi('/api/jobs', jsonPost({ prompt: draft.data.prompt, assetId }));
+      const request = jsonPost({ prompt: draft.data.prompt, assetId: attempt.assetId });
+      const headers = new Headers(request.headers);
+      headers.set('Idempotency-Key', attempt.id);
+      const response = jobAccepted.parse(await requestApi('/api/jobs', { ...request, headers }));
       form.reset();
-      setParams({ job: jobAccepted.parse(response).jobId });
+      submission.current = null;
+      setParams({ job: response.jobId });
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) onSessionExpired();
       else setSubmitError(displayError(error));
@@ -52,10 +57,10 @@ export function Create({ onSessionExpired }: { onSessionExpired: () => void }) {
       <section className="account-panel create-panel" aria-labelledby="create-title">
         <h1 id="create-title">创作游戏</h1>
         {jobId && <JobProgress key={jobId} jobId={jobId} onSessionExpired={onSessionExpired} />}
-        <form className="creator-form composer" onSubmit={submit}>
-          <label>游戏创意<textarea name="prompt" rows={4} maxLength={4000} required
+        <form className="creator-form composer" onSubmit={submit} onChange={() => { submission.current = null; }}>
+          <label>游戏创意<textarea name="prompt" rows={4} maxLength={4000} required disabled={submitting}
             placeholder="描述玩法、操作和获胜条件。例如，移动篮子接住星星，30 秒内收集 10 颗。" /></label>
-          <label>附图（可选，最大 5 MiB）<input name="image" type="file" accept={imageMediaTypes.join(',')} /></label>
+          <label>附图（可选，最大 5 MiB）<input name="image" type="file" disabled={submitting} accept={imageMediaTypes.join(',')} /></label>
           <small>附图的缩略图会发送给规划模型。发布后，访客可读取游戏包中的图片。</small>
           {submitError && <p className="form-error" role="alert">{submitError}</p>}
           <button disabled={submitting}>{submitting ? '提交中…' : '提交创意'}</button>
@@ -120,31 +125,78 @@ function JobProgress({ jobId, onSessionExpired }: { jobId: string; onSessionExpi
           {job.error && <p className="form-error" role="status">{job.error.message}</p>}
         </>}
       </div>
-      {job?.result && <VersionActions version={job.result} onSessionExpired={onSessionExpired} />}
+      {job?.result && <VersionActions jobId={jobId} version={job.result} onSessionExpired={onSessionExpired} />}
     </section>
   );
 }
 
-function VersionActions({ version, onSessionExpired }: {
+function VersionActions({ jobId, version, onSessionExpired }: {
+  jobId: string;
   version: NonNullable<GenerationJob['result']>;
   onSessionExpired: () => void;
 }) {
-  const [load, setLoad] = useState<{ entry: URL; title: string; instructions: string; round: number }>();
+  const [load, setLoad] = useState<{
+    entry: URL; title: string; instructions: string; round: number; token: string; assetCheck: boolean;
+  }>();
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewReady, setPreviewReady] = useState(false);
+  const [assetDrawn, setAssetDrawn] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [publication, setPublication] = useState(version.publication);
+  const [availability, setAvailability] = useState(version.availability);
   const [previewError, setPreviewError] = useState('');
   const [publishError, setPublishError] = useState('');
   const requests = useRef<AbortController | null>(null);
   const round = useRef(0);
   const markReady = useCallback(() => setPreviewReady(true), []);
+  const markAssetDrawn = useCallback(() => setAssetDrawn(true), []);
+  const markFailed = useCallback(() => {
+    setPreviewReady(false);
+    setConfirmed(false);
+  }, []);
+  const refresh = useCallback(async () => {
+    const signal = requests.current?.signal;
+    if (!signal || signal.aborted) return;
+    try {
+      const latest = jobResponse.parse(await requestApi('/api/jobs/' + jobId, { signal })).result;
+      if (signal.aborted || !latest || latest.versionId !== version.versionId) return;
+      setAvailability(latest.availability);
+      setPublication(latest.publication);
+      if (latest.availability === 'revoked') setLoad(undefined);
+    } catch (error) {
+      if (!signal.aborted && error instanceof ApiError && error.status === 401) onSessionExpired();
+    }
+  }, [jobId, version.versionId, onSessionExpired]);
 
   useEffect(() => {
     const controller = new AbortController();
     requests.current = controller;
+    const onFocus = () => void refresh();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      controller.abort();
+    };
+  }, [refresh]);
+
+  useEffect(() => {
+    if (!load || !previewReady || (load.assetCheck && !assetDrawn) || publication || availability !== 'ready') return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const route = '/api/games/' + version.gameId + '/versions/' + version.versionId + '/preview/confirm';
+    void requestApi(route, { ...jsonPost({ token: load.token }), signal })
+      .then(() => { if (!signal.aborted) setConfirmed(true); })
+      .catch((error: unknown) => {
+        if (signal.aborted) return;
+        if (error instanceof ApiError && error.status === 401) onSessionExpired();
+        else {
+          setPreviewError('无法确认本次预览，请重新打开预览。');
+          void refresh();
+        }
+      });
     return () => controller.abort();
-  }, []);
+  }, [load, previewReady, assetDrawn, publication, availability, version.gameId, version.versionId, onSessionExpired, refresh]);
 
   function report(error: unknown, setError: (message: string) => void) {
     if (error instanceof ApiError && error.status === 401) {
@@ -160,6 +212,8 @@ function VersionActions({ version, onSessionExpired }: {
     if (!signal || signal.aborted || previewLoading) return;
     setPreviewLoading(true);
     setPreviewReady(false);
+    setAssetDrawn(false);
+    setConfirmed(false);
     setPreviewError('');
     setLoad(undefined);
     const nextRound = ++round.current;
@@ -167,10 +221,15 @@ function VersionActions({ version, onSessionExpired }: {
       const raw = await requestApi('/api/games/' + version.gameId + '/versions/' + version.versionId + '/preview', { signal });
       const preview = previewResponse.parse(raw);
       if (preview.gameId !== version.gameId || preview.versionId !== version.versionId) throw new Error('Unexpected preview version');
-      const { manifest, entry } = await loadManifest(preview, signal, true);
-      if (!signal.aborted) setLoad({ entry, title: manifest.title, instructions: manifest.instructions, round: nextRound });
+      const { manifest, entry, token } = await loadManifest(preview, signal, true);
+      if (!token) throw new Error('Preview token missing');
+      if (!signal.aborted) setLoad({ entry, title: manifest.title, instructions: manifest.instructions,
+        round: nextRound, token, assetCheck: manifest.assetDrawConfirmation ?? false });
     } catch (error) {
-      if (!signal.aborted) report(error, setPreviewError);
+      if (!signal.aborted) {
+        report(error, setPreviewError);
+        void refresh();
+      }
     } finally {
       if (!signal.aborted) setPreviewLoading(false);
     }
@@ -178,7 +237,7 @@ function VersionActions({ version, onSessionExpired }: {
 
   async function publish() {
     const signal = requests.current?.signal;
-    if (!signal || signal.aborted || publishing || !previewReady || publication) return;
+    if (!signal || signal.aborted || publishing || !previewReady || !confirmed || publication) return;
     setPublishing(true);
     setPublishError('');
     try {
@@ -189,13 +248,17 @@ function VersionActions({ version, onSessionExpired }: {
       if (result.gameId !== version.gameId || result.versionId !== version.versionId) throw new Error('Unexpected published version');
       if (!signal.aborted) setPublication({ slug: result.slug, publishedAt: result.publishedAt });
     } catch (error) {
-      if (!signal.aborted) report(error, setPublishError);
+      if (!signal.aborted) {
+        report(error, setPublishError);
+        if (error instanceof ApiError && error.code === 'PREVIEW_REQUIRED') setConfirmed(false);
+        void refresh();
+      }
     } finally {
       if (!signal.aborted) setPublishing(false);
     }
   }
 
-  if (version.availability === 'revoked') return <p role="status">这个版本已下架。</p>;
+  if (availability === 'revoked') return <p role="status">这个版本已下架。</p>;
 
   return <section className="job-details" aria-label="游戏版本">
     {publication && <p role="status">已发布 · <Link to={'/play/' + publication.slug}>打开公开游戏</Link></p>}
@@ -207,9 +270,11 @@ function VersionActions({ version, onSessionExpired }: {
       <h2>{load.title}</h2>
       <p className="instructions">{load.instructions}</p>
       <GameFrame key={load.round} entry={load.entry} title={load.title} onReady={markReady}
-        onFailure={() => setPreviewReady(false)} retry={openPreview} renewRound={openPreview} />
+        onAssetDrawn={markAssetDrawn} onFailure={markFailed} retry={openPreview} renewRound={openPreview} />
+      {!publication && previewReady && load.assetCheck && !assetDrawn &&
+        <p role="status">请试玩，等附图显示在画面中后即可发布。</p>}
     </>}
-    {!publication && previewReady && <button type="button" disabled={publishing} onClick={() => void publish()}>
+    {!publication && previewReady && confirmed && <button type="button" disabled={publishing} onClick={() => void publish()}>
       {publishing ? '发布中…' : '发布'}
     </button>}
     {publishError && <p className="form-error" role="alert">{publishError}</p>}

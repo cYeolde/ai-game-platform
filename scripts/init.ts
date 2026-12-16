@@ -8,7 +8,10 @@ const database = connectDatabase();
 const { client, bucket } = connectStorage();
 const migrationFolder = resolve('db/migrations');
 const sampleFolder = resolve('db/seeds/star-catcher');
-const previousSeedVersionId = '20000000-0000-4000-8000-000000000001';
+const previousSeedVersionIds = [
+  '20000000-0000-4000-8000-000000000001',
+  '20000000-0000-4000-8000-000000000002',
+];
 
 async function migrateAndSeed() {
   const connection = await database.connect();
@@ -42,6 +45,16 @@ async function migrateAndSeed() {
       await ensureObject(prefix + path, await readFile(file), objectContentType(path));
     }
     await connection.query('BEGIN');
+    await connection.query(`
+      INSERT INTO users (id, email, display_name)
+      VALUES ('30000000-0000-4000-8000-000000000001', 'arcade@example.invalid', '街机工坊')
+      ON CONFLICT (id) DO NOTHING
+    `);
+    const freshGame = await connection.query(`
+      INSERT INTO games (id, author_id, slug)
+      VALUES ($1, '30000000-0000-4000-8000-000000000001', 'star-catcher')
+      ON CONFLICT (id) DO NOTHING
+    `, [manifest.gameId]);
     await connection.query(await readFile(resolve(sampleFolder, 'seed.sql'), 'utf8'), [
       manifest.gameId, manifest.versionId, manifest.title, manifest.instructions,
       prefix + manifest.cover, prefix + 'manifest.json',
@@ -49,8 +62,9 @@ async function migrateAndSeed() {
     await connection.query(`
       UPDATE games
          SET published_version_id = $2, published_at = COALESCE(published_at, now())
-       WHERE id = $1 AND (published_version_id IS NULL OR published_version_id = $3)
-    `, [manifest.gameId, manifest.versionId, previousSeedVersionId]);
+       WHERE id = $1 AND ($4 OR published_version_id = ANY($3::uuid[]))
+         AND EXISTS (SELECT 1 FROM game_versions WHERE id = $2 AND game_id = $1 AND status = 'ready')
+    `, [manifest.gameId, manifest.versionId, previousSeedVersionIds, freshGame.rowCount === 1]);
     await connection.query('COMMIT');
     console.info(`Verified sample package ${prefix}`);
   } catch (error) {

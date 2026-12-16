@@ -3,7 +3,7 @@ import type { AnyNode, CallExpression, Expression, ForStatement, Function as Ast
 import { maxGameBytes } from '../../../packages/contracts/src/generation.js';
 import type { Diagnostic } from '../../../packages/contracts/src/generation.js';
 
-export const validatorVersion = 3;
+export const validatorVersion = 4;
 const gameKeys = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a', 'd', 'w', 's', ' ']);
 const mathMethods = new Set(['abs', 'min', 'max', 'round', 'floor', 'ceil', 'trunc', 'sqrt', 'sin', 'cos', 'pow', 'sign', 'hypot', 'atan2']);
 const drawArity = new Map([['clear', [1]], ['rect', [5]], ['circle', [4]], ['line', [5, 6]], ['text', [4, 5]], ['image', [5]]]);
@@ -20,7 +20,8 @@ export const coderContract = [
   'update mutates game state, uses dtMs in milliseconds and returns nothing while running or {outcome:"win"|"lose",score:number,reason:string}.',
   'Use input.keys.includes with a literal supported key: ' + JSON.stringify([...gameKeys]) + '. The space key is one literal space. Pointer has x, y, down.',
   'draw offers clear(color), rect(x,y,w,h,color), circle(x,y,r,color), line(x1,y1,x2,y2,color,width?), text(text,x,y,color,size?), image(assetId,x,y,w,h).',
-  'If an asset is provided, render must directly draw.image with that exact string ID visibly on the canvas.',
+  'If an asset is provided, render must directly draw.image with that exact string ID, positive dimensions, and a position where it is visible on the canvas during play.',
+  'Keep game state compact and use finite drawing coordinates, short drawing text and CSS color strings.',
   'Use let/const, plain objects, fixed arrays, if/else, simple arithmetic, template strings and for (let i = 0; i < 32; i++) with a small integer literal bound.',
   'Array subscripts must be integer literals or the protected loop index. Use fixed array slots for moving entities.',
   'Math supports ' + [...mathMethods].join(', ') + ' and PI. For seeded variation use numeric state. Number(x) is supported.',
@@ -306,6 +307,14 @@ class GameValidator {
             if (!this.assetId || id?.type !== 'Literal' || id.value !== this.assetId) {
               reject(node, 'ASSET_UNKNOWN', 'Pass the registered asset ID as a string literal.');
             }
+            if (allowed) {
+              const [, x, y, width, height] = args.map(staticNumber);
+              if ((width !== undefined && width <= 0) || (height !== undefined && height <= 0) ||
+                  (x !== undefined && (x >= 720 || (width !== undefined && x + width <= 0))) ||
+                  (y !== undefined && (y >= 450 || (height !== undefined && y + height <= 0)))) {
+                reject(node, 'ASSET_NOT_VISIBLE', 'Draw with positive dimensions and keep some of the image inside the canvas.');
+              }
+            }
             this.drewAsset ||= allowed && this.rendering;
           }
         }
@@ -323,6 +332,13 @@ class GameValidator {
     if (!allowed) reject(node, 'CALL_FORBIDDEN', 'Call only the documented math, draw, input and local helper methods.');
     for (const arg of args) this.expression(arg, scope);
   }
+}
+
+function staticNumber(node: Node): number | undefined {
+  const value = node as AnyNode;
+  if (value.type === 'Literal' && typeof value.value === 'number') return value.value;
+  if (value.type === 'UnaryExpression' && value.operator === '-' &&
+      value.argument.type === 'Literal' && typeof value.argument.value === 'number') return -value.argument.value;
 }
 
 function validLiteral(value: unknown) {

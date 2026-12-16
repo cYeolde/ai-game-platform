@@ -32,6 +32,8 @@ describe('generated source', () => {
     [playable.replace('return Math.max(0, x + 15)', 'return game_move(x)'), 'CALL_FORBIDDEN'],
     [playable.replace('draw.clear("#234567");', 'for (let i = 0; i < 999; i++) draw.clear("#234567");'), 'LOOP_BOUND'],
     [playable.replace('draw.image("' + assetId + '", state.x, 20, 32, 32);', ''), 'ASSET_REQUIRED'],
+    [playable.replace('state.x, 20, 32, 32', '720, 20, 32, 32'), 'ASSET_NOT_VISIBLE'],
+    [playable.replace('state.x, 20, 32, 32', '0, 20, 32, 0'), 'ASSET_NOT_VISIBLE'],
   ])('reports invalid source with a stable code', (source, code) => {
     expect(validateGame(source, assetId)).toMatchObject([{ code, line: expect.any(Number), column: expect.any(Number) }]);
   });
@@ -96,6 +98,7 @@ describe('preview scope', () => {
     const key = Buffer.alloc(32, 1);
     const { manifestUrl } = issuePreview(key, 'http://127.0.0.1:8081', gameId, versionId, now);
     const token = new URL(manifestUrl).pathname.split('/')[2] ?? '';
+    expect(issuePreview(key, 'http://127.0.0.1:8081', gameId, versionId, now).token).not.toBe(token);
     expect(verifyPreview(key, token, gameId, versionId, now + 599_999)).toBe(true);
     expect(verifyPreview(key, token, gameId, versionId, now + 600_000)).toBe(false);
     expect(verifyPreview(key, token, gameId, assetId, now)).toBe(false);

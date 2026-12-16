@@ -21,7 +21,7 @@ export async function claimJob(database: Pool, leaseMs: number, maxAttempts: num
         attempts = LEAST(j.attempts + 1, $3),
         claim_id = CASE WHEN j.attempts < $3 THEN $1::uuid END,
         lease_expires_at = CASE WHEN j.attempts < $3 THEN clock_timestamp() + $2 * interval '1 millisecond' END,
-        error_code = CASE WHEN j.attempts >= $3 THEN 'WORKER_RETRY_EXHAUSTED' END,
+        error_code = CASE WHEN j.attempts >= $3 THEN COALESCE(j.last_retry_error_code, 'WORKER_RETRY_EXHAUSTED') END,
         updated_at = clock_timestamp()
       FROM candidate c WHERE j.id = c.id
       RETURNING j.*, c.previous_status
@@ -29,7 +29,8 @@ export async function claimJob(database: Pool, leaseMs: number, maxAttempts: num
       INSERT INTO agent_events (job_id, attempt, agent, step, event_type, summary)
       SELECT id, attempts, 'Worker', step,
         CASE WHEN claim_id IS NULL THEN 'failed' WHEN previous_status = 'running' THEN 'reclaimed' ELSE 'claimed' END,
-        CASE WHEN claim_id IS NULL THEN '租约已过期，领取次数已耗尽。'
+        CASE WHEN claim_id IS NULL AND last_retry_error_code IS NOT NULL THEN '存储故障后的重试次数已耗尽。'
+             WHEN claim_id IS NULL THEN '租约已过期，领取次数已耗尽。'
              WHEN previous_status = 'running' THEN '上一轮租约已过期，Worker 已重新领取并检查可恢复工件。'
              ELSE 'Worker 已领取，开始检查任务输入。' END
       FROM updated
@@ -49,7 +50,7 @@ export async function renewLease(database: Pool, job: Claim, leaseMs: number) {
 }
 
 export type Progress = {
-  step: string; type: string; summary: string; durationMs: number | null; errorCode?: string;
+  step: string; type: string; summary: string; durationMs: number | null; errorCode?: string; retryErrorCode?: string;
   agent?: string; inputTokens?: number; outputTokens?: number;
 };
 
@@ -59,6 +60,7 @@ export async function recordProgress(database: Pick<Pool, 'query'>, job: Claim, 
       UPDATE generation_jobs SET
         status = CASE WHEN $7::text IS NULL THEN status ELSE 'failed' END,
         step = $3, error_code = $7, updated_at = clock_timestamp(),
+        last_retry_error_code = CASE WHEN step = $3 THEN COALESCE($11, last_retry_error_code) ELSE $11 END,
         claim_id = CASE WHEN $7 IS NULL THEN claim_id END,
         lease_expires_at = CASE WHEN $7 IS NULL THEN lease_expires_at END
       WHERE id = $1 AND claim_id = $2 AND status = 'running' AND lease_expires_at > clock_timestamp()
@@ -67,7 +69,7 @@ export async function recordProgress(database: Pick<Pool, 'query'>, job: Claim, 
     INSERT INTO agent_events (job_id, attempt, agent, step, event_type, summary, duration_ms, input_tokens, output_tokens)
     SELECT id, attempts, $8, step, $4, $5, $6, $9, $10 FROM updated
   `, [job.id, job.claim_id, progress.step, progress.type, progress.summary, progress.durationMs, progress.errorCode ?? null,
-    progress.agent ?? 'Worker', progress.inputTokens ?? null, progress.outputTokens ?? null]);
+    progress.agent ?? 'Worker', progress.inputTokens ?? null, progress.outputTokens ?? null, progress.retryErrorCode ?? null]);
   return rowCount === 1;
 }
 

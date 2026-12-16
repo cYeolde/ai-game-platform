@@ -41,6 +41,8 @@ const jobErrorMessages: Readonly<Record<string, string>> = {
   PACKAGE_FAILED: '暂时无法构建运行包，请重新提交。',
   PACKAGE_INTEGRITY_FAILED: '运行包未通过存储完整性校验，请重新提交。',
   STORAGE_ACCESS_DENIED: '存储权限配置异常，请联系维护者。',
+  ASSET_READ_INTERRUPTED: '多次尝试后仍无法读取素材存储，请稍后重新提交。',
+  PACKAGE_UPLOAD_INTERRUPTED: '多次尝试后仍无法上传或回读运行包，请稍后重新提交。',
   WORKER_RETRY_EXHAUSTED: '任务多次中断，请重新提交。',
 };
 

@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { manifestSchema, previewPrefix, runtimeMessageSchema, versionPrefix } from '../../../packages/contracts/src/play.js';
+import { manifestSchema, previewPrefix, readPreviewToken, runtimeMessageSchema, versionPrefix } from '../../../packages/contracts/src/play.js';
 import type { RuntimeMessage } from '../../../packages/contracts/src/play.js';
 import { readJson } from './http.js';
 
 export async function loadManifest(target: { gameId: string; versionId: string; manifestUrl: string },
   signal: AbortSignal, preview = false) {
   const url = new URL(target.manifestUrl);
-  const token = /^\/preview\/([1-9][0-9]{8,11}\.[A-Za-z0-9_-]{43})\//.exec(url.pathname)?.[1];
+  const token = readPreviewToken(url.pathname);
   if (preview && !token) throw new Error('Invalid preview address');
   const prefix = preview && token
     ? previewPrefix(token, target.gameId, target.versionId) : versionPrefix(target.gameId, target.versionId);
@@ -18,7 +18,7 @@ export async function loadManifest(target: { gameId: string; versionId: string; 
   if (manifest.gameId !== target.gameId || manifest.versionId !== target.versionId) {
     throw new Error('Unexpected manifest version');
   }
-  return { manifest, entry: new URL(manifest.entry, url) };
+  return { manifest, entry: new URL(manifest.entry, url), token };
 }
 
 type FrameStatus = { phase: 'loading' | 'ready' | 'failed' }
@@ -28,19 +28,22 @@ export function LoadError({ retry }: { retry: () => void }) {
   return <div className="notice" role="alert"><p>游戏加载失败，请重试。</p><button onClick={retry}>重试</button></div>;
 }
 
-export function GameFrame({ entry, title, retry, renewRound, onReady, onFailure }: {
+export function GameFrame({ entry, title, retry, renewRound, onReady, onFailure, onAssetDrawn }: {
   entry: URL; title: string; retry: () => void; renewRound?: () => void; onReady?: () => void; onFailure?: () => void;
+  onAssetDrawn?: () => void;
 }) {
   const [round, setRound] = useState(0);
-  return <GameRound key={round} entry={entry} title={title} retry={retry} onReady={onReady} onFailure={onFailure} restart={renewRound ?? (() => setRound(round + 1))} />;
+  return <GameRound key={round} entry={entry} title={title} retry={retry} onReady={onReady} onFailure={onFailure}
+    onAssetDrawn={onAssetDrawn} restart={renewRound ?? (() => setRound(round + 1))} />;
 }
 
-function GameRound({ entry, title, retry, restart, onReady, onFailure }: {
+function GameRound({ entry, title, retry, restart, onReady, onFailure, onAssetDrawn }: {
   entry: URL;
   title: string;
   retry: () => void;
   restart: () => void;
   onReady?: () => void; onFailure?: () => void;
+  onAssetDrawn?: () => void;
 }) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [session] = useState(() => crypto.randomUUID());
@@ -57,6 +60,10 @@ function GameRound({ entry, title, retry, restart, onReady, onFailure }: {
       const message = runtimeMessageSchema.safeParse(event.data);
       if (!message.success || message.data.session !== session) return;
       const data = message.data;
+      if (data.type === 'asset-drawn') {
+        onAssetDrawn?.();
+        return;
+      }
       setStatus((current) => {
         if (data.type === 'runtime-error' && (current.phase === 'loading' || current.phase === 'ready')) {
           return { phase: 'failed' };
@@ -71,10 +78,10 @@ function GameRound({ entry, title, retry, restart, onReady, onFailure }: {
       window.clearTimeout(timeout);
       window.removeEventListener('message', receive);
     };
-  }, [session]);
+  }, [session, onAssetDrawn]);
 
   useEffect(() => {
-    if (status.phase === 'ready') onReady?.();
+    if (status.phase === 'ready' || status.phase === 'ended') onReady?.();
     if (status.phase === 'failed') onFailure?.();
   }, [onReady, onFailure, status.phase]);
 

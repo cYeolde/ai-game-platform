@@ -3,7 +3,8 @@ import { writeFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import sharp from 'sharp';
-import { jobAccepted, jobResponse, publishResponse } from '../../packages/contracts/src/create.js';
+import { jobAccepted, jobResponse, previewResponse, publishResponse } from '../../packages/contracts/src/create.js';
+import { readPreviewToken } from '../../packages/contracts/src/play.js';
 import type { GenerationJob } from '../../packages/contracts/src/create.js';
 
 const collection = '做一个叫《彩色货仓》的 Canvas 限时收集游戏。观察附图的颜色和形状，为货物取名并把图绘制为货物。' +
@@ -19,9 +20,10 @@ test.describe('P3 real Responses', () => {
 
   for (const imageGame of [true, false]) {
     test(imageGame ? 'real image collection and visitor win' : 'real obstacle dodge and visitor win', async ({ page, browser }, info) => {
-      const response = await page.request.post('/api/auth/register', { data: {
+      const credentials = {
         email: randomUUID() + '@example.test', password: randomUUID(), displayName: '真实生成验收',
-      } });
+      };
+      const response = await page.request.post('/api/auth/register', { data: credentials });
       expect(response.status()).toBe(201);
       await page.goto('/create');
       await page.getByLabel('游戏创意').fill(imageGame ? collection : dodge);
@@ -55,10 +57,33 @@ test.describe('P3 real Responses', () => {
       expect(job.result.publication).toBeNull();
       await page.reload();
       const publishApi = '/api/games/' + gameId + '/publish';
+      const previewApi = '/api/games/' + gameId + '/versions/' + versionId + '/preview';
       const guest = await browser.newContext();
       try {
         const web = new URL(page.url()).origin;
         expect((await guest.request.get(web + '/api/games/game-' + gameId)).status()).toBe(404);
+        expect((await page.request.post(publishApi, { data: { versionId } })).status()).toBe(409);
+        if (imageGame) {
+          const secondSession = await browser.newContext({ baseURL: web });
+          try {
+            expect((await secondSession.request.post('/api/auth/login', {
+              data: { email: credentials.email, password: credentials.password },
+            })).status()).toBe(200);
+            const issued = await secondSession.request.get(previewApi);
+            expect(issued.status()).toBe(200);
+            const { manifestUrl } = previewResponse.parse(await issued.json());
+            const token = readPreviewToken(new URL(manifestUrl).pathname);
+            expect(token !== undefined).toBe(true);
+            expect((await guest.request.get(manifestUrl)).status()).toBe(200);
+            expect((await secondSession.request.post(previewApi + '/confirm', { data: { token } })).status()).toBe(404);
+            expect((await guest.request.get(new URL('index.html', manifestUrl).href)).status()).toBe(200);
+            expect((await page.request.post(previewApi + '/confirm', { data: { token } })).status()).toBe(404);
+            expect((await secondSession.request.post('/api/auth/logout')).status()).toBe(204);
+            expect((await guest.request.get(manifestUrl)).status()).toBe(404);
+          } finally {
+            await secondSession.close();
+          }
+        }
         await page.getByRole('button', { name: '预览游戏' }).click();
         await expect(page.getByText('游戏已就绪')).toBeVisible({ timeout: 16_000 });
         if (imageGame) {
@@ -76,6 +101,9 @@ test.describe('P3 real Responses', () => {
         await page.getByRole('button', { name: '发布', exact: true }).click();
         const published = publishResponse.parse(await (await publication).json());
         expect(published.versionId).toBe(versionId);
+        const duplicate = await page.request.post(publishApi, { data: { versionId } });
+        expect(duplicate.status()).toBe(200);
+        expect(publishResponse.parse(await duplicate.json())).toEqual(published);
         const visitor = await guest.newPage();
         const hits: { path: string; status: number }[] = [];
         const prefix = '/games/' + gameId + '/versions/' + versionId + '/';

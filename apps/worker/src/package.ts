@@ -5,7 +5,7 @@ import { manifestSchema, objectContentType, versionPrefix } from '../../../packa
 import type { GameDesign } from '../../../packages/contracts/src/generation.js';
 import type { GameManifest } from '../../../packages/contracts/src/play.js';
 import { GenerationError } from './responses.js';
-import { deniedObject, missingObject, readBytes, sha256 } from './storage.js';
+import { deniedObject, missingObject, readBytes, RetryableStorageError, sha256 } from './storage.js';
 import type { Asset, Storage } from './storage.js';
 
 const extensions = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' } as const;
@@ -29,6 +29,7 @@ export async function buildPackage(
     const manifest = manifestSchema.parse({
       protocolVersion: 1, gameId, versionId, entry: 'index.html', title: design.title, instructions: design.instructions,
       cover: coverPath, assets: asset && assetPath ? { [asset.id]: { path: assetPath, mediaType: asset.media_type } } : {},
+      ...(asset ? { assetDrawConfirmation: true } : {}),
     });
     const title = escapeMarkup(manifest.title);
     const images = Object.entries(manifest.assets).map(([id, image]) =>
@@ -70,7 +71,7 @@ export async function uploadPackage(storage: Storage, gamePackage: GamePackage, 
   for (const file of gamePackage.files) {
     const key = versionPrefix(gameId, versionId) + file.name;
     const operationSignal = () => AbortSignal.any([signal, AbortSignal.timeout(12_000)]);
-    let writeError: unknown;
+    let writeUnconfirmed = false;
     try {
       await storage.client.send(new PutObjectCommand({
         Bucket: storage.bucket, Key: key, ContentType: file.mime, Body: file.bytes, IfNoneMatch: '*',
@@ -78,16 +79,18 @@ export async function uploadPackage(storage: Storage, gamePackage: GamePackage, 
     } catch (error) {
       signal.throwIfAborted();
       if (deniedObject(error)) throw accessDenied();
-      writeError = error;
+      writeUnconfirmed = true;
     }
 
     try {
       const readback = await readBytes(storage, key, file.mime, file.bytes.length, operationSignal());
       if (!readback || sha256(readback) !== file.sha256) throw integrityError();
     } catch (error) {
+      signal.throwIfAborted();
+      if (error instanceof GenerationError) throw error;
       if (deniedObject(error)) throw accessDenied();
-      if (missingObject(error)) throw writeError ?? integrityError();
-      throw error;
+      if (missingObject(error) && !writeUnconfirmed) throw integrityError();
+      throw new RetryableStorageError('PACKAGE_UPLOAD_INTERRUPTED', '运行包上传或回读因存储不可用而中断，将在下一次领取时重试。');
     }
   }
 }

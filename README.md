@@ -66,7 +66,7 @@ Web 采用 React、Vite 和 TypeScript，由 Nginx 提供静态页面及同源 A
 
 打开 [Create](http://localhost:5173/create)，注册后输入游戏创意，可附一张最大 5 MiB 的 PNG、JPEG 或 WebP 图片。提交后可刷新当前任务地址查看留存的状态和日志。Worker 会从私有桶读回图片并核对摘要。Planner 接收创意、素材元信息和最长边 768 像素的 WebP 缩略图。Coder 根据规划和素材 ID 编写游戏脚本。游戏就绪后，从 Create 打开预览并实际操作，再发布到 Home。公开游戏包包含实际使用的图片。
 
-维护者可按明确的游戏和版本 ID 下架已发布包。撤下原因会存入版本记录。
+维护者可按明确的游戏和版本 ID 撤销已就绪的草稿或已发布包。撤下原因会存入版本记录。
 
 ```sh
 docker compose exec -T api npm run revoke-version -- GAME_ID VERSION_ID "下架原因"
