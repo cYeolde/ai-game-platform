@@ -21,12 +21,15 @@
 
   const fragment = new URLSearchParams(location.hash.slice(1));
   const session = fragment.get('session');
-  const parentOrigin = URL.parse(fragment.get('parentOrigin') ?? '');
-  if (!session || !parentOrigin || !['http:', 'https:'].includes(parentOrigin.protocol)) return;
+  const webOrigin = document.querySelector<HTMLMetaElement>('meta[name="game-web-origin"]')?.content;
+  if (!session || !webOrigin) return;
+  const parentOrigin = URL.parse(webOrigin);
+  if (!parentOrigin || parentOrigin.origin !== webOrigin || !['http:', 'https:'].includes(parentOrigin.protocol)) return;
+  const targetOrigin = parentOrigin.origin;
 
   type Event = { type: 'ready' | 'runtime-error' } | ({ type: 'game-over' } & Outcome);
   function send(event: Event) {
-    window.parent.postMessage({ ...event, session }, parentOrigin!.origin);
+    window.parent.postMessage({ ...event, session }, targetOrigin);
   }
 
   let start: (() => Promise<void>) | undefined;

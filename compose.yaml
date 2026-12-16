@@ -14,8 +14,6 @@ x-database: &database
 x-storage: &storage
   S3_ENDPOINT: ${S3_ENDPOINT:-http://minio:9000}
   S3_REGION: ${S3_REGION:-us-east-1}
-  S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-example-minio-user}
-  S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-example-minio-password}
   S3_BUCKET: ${S3_BUCKET:-game-packages}
   S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
 
@@ -42,6 +40,7 @@ services:
     build:
       context: .
       dockerfile: docker/minio.Dockerfile
+      target: server
     command: server /data
     environment:
       MINIO_ROOT_USER: ${S3_ACCESS_KEY_ID:-example-minio-user}
@@ -59,11 +58,29 @@ services:
     command: ["npm", "run", "init"]
     environment:
       <<: [*database, *storage, *origins]
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-example-minio-user}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-example-minio-password}
     depends_on:
       postgres:
         condition: service_healthy
       minio:
         condition: service_healthy
+
+  minio-runtime-access:
+    build:
+      context: .
+      dockerfile: docker/minio.Dockerfile
+      target: provision
+    environment:
+      <<: *storage
+      MINIO_PROVISION_RUNTIME: ${MINIO_PROVISION_RUNTIME:-true}
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY_ID:-example-minio-user}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_ACCESS_KEY:-example-minio-password}
+      S3_RUNTIME_ACCESS_KEY_ID: ${S3_RUNTIME_ACCESS_KEY_ID:-example-runtime-user}
+      S3_RUNTIME_SECRET_ACCESS_KEY: ${S3_RUNTIME_SECRET_ACCESS_KEY:-example-runtime-password}
+    depends_on:
+      init:
+        condition: service_completed_successfully
 
   api:
     <<: *services
@@ -84,10 +101,12 @@ services:
     command: ["npm", "run", "start:runtime"]
     environment:
       <<: [*database, *storage, *origins]
+      S3_ACCESS_KEY_ID: ${S3_RUNTIME_ACCESS_KEY_ID:-example-runtime-user}
+      S3_SECRET_ACCESS_KEY: ${S3_RUNTIME_SECRET_ACCESS_KEY:-example-runtime-password}
     ports:
       - "127.0.0.1:8081:8081"
     depends_on:
-      init:
+      minio-runtime-access:
         condition: service_completed_successfully
 
   web:

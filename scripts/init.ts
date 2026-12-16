@@ -8,6 +8,7 @@ const database = connectDatabase();
 const { client, bucket } = connectStorage();
 const migrationFolder = resolve('db/migrations');
 const sampleFolder = resolve('db/seeds/star-catcher');
+const previousSeedVersionId = '20000000-0000-4000-8000-000000000001';
 
 async function migrateAndSeed() {
   const connection = await database.connect();
@@ -47,9 +48,9 @@ async function migrateAndSeed() {
     ]);
     await connection.query(`
       UPDATE games
-         SET published_version_id = $2, published_at = now()
-       WHERE id = $1 AND published_version_id IS NULL
-    `, [manifest.gameId, manifest.versionId]);
+         SET published_version_id = $2, published_at = COALESCE(published_at, now())
+       WHERE id = $1 AND (published_version_id IS NULL OR published_version_id = $3)
+    `, [manifest.gameId, manifest.versionId, previousSeedVersionId]);
     await connection.query('COMMIT');
     console.info(`Verified sample package ${prefix}`);
   } catch (error) {

@@ -67,8 +67,16 @@ server.get<{ Params: ObjectParams }>('/games/:gameId/versions/:versionId/*', asy
     });
     if (!Body) throw new Error('Object body missing');
     const bytes = await Body.transformToByteArray();
+    let body: Buffer | string = Buffer.from(bytes);
+    if (path === 'index.html') {
+      const template = body.toString('utf8');
+      const marker = '<!-- GAME_WEB_ORIGIN -->';
+      if (!template.includes(marker)) throw new Error('Runtime entry configuration marker missing');
+      const escapedOrigin = web.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
+      body = template.replace(marker, () => `<meta name="game-web-origin" content="${escapedOrigin}">`);
+    }
     request.log.info({ objectKey, status: 200 }, 'object served from S3');
-    return reply.type(contentType).send(Buffer.from(bytes));
+    return reply.type(contentType).send(body);
   } catch (error) {
     if (error instanceof Error && ['NoSuchKey', 'NotFound'].includes(error.name)) {
       request.log.info({ objectKey, status: 404 }, 'object missing from S3');

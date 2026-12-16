@@ -29,3 +29,12 @@
 - **分工**。用户确认 P1 实施和验收范围。AI 实现 Compose、迁移、样例、公开接口、Runtime、页面与自动化验证。
 - **验证中的修正**。公共 MinIO 镜像无法匿名拉取，改用固定官方源码版本构建。浏览器首轮测试发现跨域沙箱未自动取得键盘焦点，页面增加点击画面提示，测试按访客实际操作进入并校验得分。
 - **验证与证据**。完成 npm 验证、空卷 Compose 启动、Playwright 游玩与失败重试、重复初始化和 MinIO 私有访问检查。[P1 验收证据](evidence/p1/README.md)
+
+### 2026-12-17 · P1 OrbStack 复核与修正
+
+- **目标、工具和模型**。用 Codex（GPT-6）、OrbStack、Docker Compose、PostgreSQL、AWS S3 SDK、Vitest 和 Playwright 复核 P1 的真实运行链路，并修复复核发现的两处问题。
+- **关键 Prompt**。「我在本机装了Orbstack了，可以直接跑docker命令。然后先别改代码，对照 AGENTS.md 和 docs/SPEC.md 的 P1 验收项做一次只读的review，重点核查一下是不是独立运行域、动态加载，数据库是不是真实入库了，每项给出真实验收证据，检查有没有降级漏项硬编码等等」。用户选中复核发现后要求「修复一下」。
+- **AI 贡献**。核对 Home 和 Play 的数据来源、PostgreSQL 发布记录及 Runtime 的 MinIO 读取链路。为 Runtime 增加独立的 MinIO 只读身份，由 Compose 初始化。Runtime 将配置的 `WEB_ORIGIN` 注入入口 HTML，Shell 据此发送消息。初始化把已有样例的发布指针切换到新版，保留原发布时间。
+- **AI 出错与人工修正**。用户安装 OrbStack、要求先做只读复核，再明确授权修复。AI 发现初版 Runtime 复用了 MinIO 管理员凭证，Shell 从 URL fragment 读取消息目标来源。复核时首轮浏览器测试命中占用相同宿主机端口的 Lima 实例，AI 比对 API 和 OrbStack 数据库的发布时间后定位到端口冲突，改用临时代理直连 OrbStack 容器重测。
+- **Review 与验证**。只读 SQL 查到迁移、样例与发布版本，API 字段与入库记录一致。六份 Runtime 响应与 MinIO 原件的 SHA-256 逐一匹配，匿名读取返回 `403`。修复后在既有 OrbStack 卷上重新构建并启动 Compose，验证 Runtime 读取返回 `200`、带防覆盖条件的写入返回 `403`、缺失对象返回 `404`，权限初始化可重复执行。lint、类型检查、3 项 Vitest 测试、构建和 2 项 Playwright 测试通过，浏览器验证了新版消息来源、实际游玩和失败重试。
+- **证据与待办**。P1 初版提交为 `c4a9225`。本条修复已在 OrbStack 的既有卷上验证，修复尚待提交。[P1 初版验收证据](evidence/p1/README.md) · [新版浏览器断言](../tests/e2e/public-play.spec.ts)

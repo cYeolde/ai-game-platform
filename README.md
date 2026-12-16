@@ -10,7 +10,7 @@ AI Agent 工程师面试作业仓库。当前 Demo 可在本地以访客身份�
 
 ## 本地启动
 
-需要 Docker Engine 与 Docker Compose v2 或更新版本。本机运行检查另需 Node.js 22.12+ 和 npm。首次构建会拉取基础镜像、npm 依赖和固定版本的 MinIO 社区版 Go 源码及依赖。
+需要 Docker Engine 与 Docker Compose v2 或更新版本。本机运行检查另需 Node.js 22.12+ 和 npm。首次构建会拉取基础镜像、npm 依赖和固定版本的 MinIO 服务端和客户端 Go 源码及依赖。
 
 ```sh
 cp .env.example .env
@@ -21,15 +21,17 @@ docker compose ps -a
 
 Compose 默认值可直接用于本地演示。`POSTGRES_*` 配置数据库，`S3_*` 配置 S3 客户端与本地 MinIO，`WEB_ORIGIN` 和 `RUNTIME_ORIGIN` 配置浏览器来源。两处来源使用不同主机名。会话和模型变量当前为后续阶段预留。
 
+`S3_ACCESS_KEY_ID` 和 `S3_SECRET_ACCESS_KEY` 用于桶和样例初始化。`S3_RUNTIME_ACCESS_KEY_ID` 和 `S3_RUNTIME_SECRET_ACCESS_KEY` 为独立的 Runtime 只读身份。本地 `minio-runtime-access` 服务自动配置权限。使用外部 S3 兼容端点时，设置 `MINIO_PROVISION_RUNTIME=false`，在提供方创建 Runtime 只读身份并填入对应凭证。
+
 | 服务 | 访问方式 |
 | --- | --- |
 | Web | [http://localhost:5173](http://localhost:5173) |
 | 游戏 API | 同源 `/api/games`，Compose 内部 `api:3000` |
 | Runtime | `http://127.0.0.1:8081` |
 | PostgreSQL、MinIO | Compose 内网 `postgres:5432` 与 `minio:9000` |
-| 初始化 | `init` 执行迁移和样例导入，成功时正常退出 |
+| 初始化 | `init` 执行迁移和样例导入，成功时正常退出，`minio-runtime-access` 随后配置 Runtime 权限 |
 
-打开首页，点击《星星接力》，用方向键或 A / D 移动收集器，也可在画面中拖动。接住 5 颗星星获胜，漏掉 3 颗结束。样例来自 `db/seeds/star-catcher/`，初始化将其上传至私有桶并登记为已发布版本。重复初始化会校验包内容并保留发布时间。
+打开首页，点击《星星接力》，用方向键或 A / D 移动收集器，也可在画面中拖动。接住 5 颗星星获胜，漏掉 3 颗结束。样例来自 `db/seeds/star-catcher/`，初始化将其上传至私有桶并登记为已发布版本。重复初始化会校验包内容并保留发布时间。已有 P1 样例会自动切换到新版 Shell 所在的版本。
 
 浏览器 Network 中可看到同源 API 返回卡片和版本信息，以及独立运行域返回的 manifest、HTML、Shell 和游戏脚本。运行服务使用对象键记录读取结果。
 

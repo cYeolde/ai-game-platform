@@ -28,6 +28,10 @@ test('visitor loads the MinIO package, catches a star, restarts, and exits', asy
 
   const frame = page.locator('iframe');
   await expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
+  const entry = new URL((await frame.getAttribute('src'))!);
+  expect([...new URLSearchParams(entry.hash.slice(1)).keys()]).toEqual(['session']);
+  const origin = new URL(page.url()).origin;
+  await expect(frame.contentFrame().locator('meta[name="game-web-origin"]')).toHaveAttribute('content', origin);
   await expect(page.getByText('游戏已就绪')).toBeVisible();
   const canvas = frame.contentFrame().locator('canvas');
   await canvas.click();

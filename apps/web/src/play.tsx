@@ -81,7 +81,7 @@ function GameRound({ entry, title, retry, restart }: {
   const [session] = useState(() => crypto.randomUUID());
   const [status, setStatus] = useState<FrameStatus>({ phase: 'loading' });
   const source = new URL(entry);
-  source.hash = new URLSearchParams({ session, parentOrigin: location.origin }).toString();
+  source.hash = new URLSearchParams({ session }).toString();
 
   useLayoutEffect(() => {
     const timeout = window.setTimeout(() => {

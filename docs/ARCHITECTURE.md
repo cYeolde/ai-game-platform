@@ -12,13 +12,14 @@ flowchart LR
   Runtime -->|读取版本包| MinIO[("MinIO 私有桶")]
   Init["初始化 · SQL 迁移与样例"] --> DB
   Init --> MinIO
+  Access["初始化 · Runtime 只读身份"] --> MinIO
 ```
 
 - `GET /api/games` 返回已发布卡片。卡片包含标题、作者、简介、标签、封面地址和发布时间。详情 `GET /api/games/:slug` 额外返回玩法说明和指定版本的 manifest 地址。
 - `users → games → game_versions` 表达作者与版本。复合外键约束发布指针只能指向同一游戏的版本。API 和 Runtime 同时要求版本为 `ready` 且游戏已有发布时间。
 - 初始化以 PostgreSQL advisory lock 串行执行。版本化 SQL 与迁移记录在同一事务提交。样例对象写入后从 S3 回读并比较字节，随后在数据库事务登记版本和发布指针。重跑时复用同一版本与发布时间，发现同键内容差异时报告初始化失败。
-- 版本包前缀为 `games/{gameId}/versions/{versionId}/`。样例包含 manifest、HTML、Shell、CSS、游戏脚本和封面。Runtime 校验 ID、发布状态、路径和 MIME，经 S3 SDK 读取对象。按部署配置切换 S3 兼容端点的设计沿用相同对象键。
-- Web 从 API 得到 manifest 地址，校验独立主机、版本及包入口，再加载沙箱 iframe。Runtime 对 manifest 仅开放已配置 Web 来源的跨域读取。HTML 使用默认拒绝的 CSP，开放该版本的两份脚本与 CSS，禁止连接和表单提交，并将嵌入来源限定为 Web。页面给 iframe 加 `sandbox="allow-scripts"`，同时检查消息来源窗口、沙箱来源、会话值和消息结构。
+- 版本包前缀为 `games/{gameId}/versions/{versionId}/`。样例包含 manifest、HTML、Shell、CSS、游戏脚本和封面。Runtime 校验 ID、发布状态、路径和 MIME，经 S3 SDK 读取对象。本地初始化为 Runtime 单独配置存储身份，允许读取样例桶下的 `games/*` 并列举该桶。列举权限让 MinIO 对缺失对象返回明确的 `NoSuchKey`。切换 S3 兼容端点时沿用相同对象键，权限由提供方配置。
+- Web 从 API 得到 manifest 地址，校验独立主机、版本及包入口，再加载沙箱 iframe。Runtime 对 manifest 仅开放已配置 Web 来源的跨域读取。HTML 使用默认拒绝的 CSP，开放该版本的两份脚本与 CSS，禁止连接和表单提交，并将嵌入来源限定为 Web。Runtime 将已配置的 Web origin 写入响应 HTML 的 meta 元素，Shell 以该来源为消息目标。页面给 iframe 加 `sandbox="allow-scripts"`，同时检查消息来源窗口、沙箱来源、会话值和消息结构。
 - Shell 管理 Canvas、键盘与指针输入、时间步和绘图。它向 Play 通知就绪、失败和游戏结束。Play 对加载设超时，提供重试、重开和返回首页。Runtime 日志记录成功、缺失或读取失败的对象键，请求与证据可按版本路径关联。
 
 ## 后续阶段设计
