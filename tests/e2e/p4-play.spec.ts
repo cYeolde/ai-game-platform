@@ -22,10 +22,11 @@ test('seeded visitor plays both added samples and records a new round on restart
   await expect(page.getByRole('link', { name: /星星接力/ })).toBeVisible();
   const warehouseCard = page.getByRole('link', { name: new RegExp(warehouse) });
   const warehouseArticle = page.getByRole('article').filter({ has: warehouseCard });
-  await warehouseArticle.getByText('作品信息', { exact: true }).click();
+  await warehouseArticle.getByRole('button', { name: '作品信息', exact: true }).click();
   await expect(warehouseArticle.getByText('由 Create 生成')).toBeVisible();
   await expect(page.getByRole('link', { name: new RegExp(maze) })).toBeVisible();
   await page.screenshot({ path: info.outputPath('home-three-samples.png') });
+  await warehouseArticle.getByRole('button', { name: '关闭作品信息' }).click();
   await warehouseCard.click();
   await expect(page.getByText('游戏已就绪')).toBeVisible();
   const frame = page.locator('iframe');

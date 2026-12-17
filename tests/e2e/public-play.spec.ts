@@ -47,6 +47,51 @@ test('leaving the welcome page cancels the delayed discovery navigation', async 
   await expect(page).toHaveURL(/\/(studio|login)$/);
 });
 
+test('game details slide over the cover and scroll without resizing the grid', async ({ page }) => {
+  await page.route('**/api/discover', async (route) => {
+    const response = await route.fetch();
+    const gallery = gamePage.parse(await response.json());
+    const item = gallery.items[0]!;
+    item.description = '用方向键移动篮子接住掉落的星星。'.repeat(18);
+    await route.fulfill({ response, json: gallery });
+  });
+
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/discover');
+    const grid = page.locator('.game-feed');
+    const card = grid.locator('.game-card').first();
+    const trigger = card.getByRole('button', { name: '作品信息', exact: true });
+    const close = card.getByRole('button', { name: '关闭作品信息' });
+    await expect(trigger).toBeVisible();
+    const sizes = () => grid.locator('.game-card').evaluateAll((cards) =>
+      (cards as HTMLElement[]).map(({ clientWidth, clientHeight, offsetTop, offsetLeft }) =>
+        [clientWidth, clientHeight, offsetTop, offsetLeft]));
+    const before = await sizes();
+
+    await trigger.press('Enter');
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    await expect(close).toBeFocused();
+    const drawer = card.getByRole('region');
+    await expect(drawer).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, 0)');
+    expect(await drawer.boundingBox()).toEqual(await card.locator('.cover').boundingBox());
+    expect(await sizes()).toEqual(before);
+
+    const body = drawer.locator('.card-drawer-body');
+    expect(await body.evaluate((element) => element.scrollHeight)).toBeGreaterThan(
+      await body.evaluate((element) => element.clientHeight));
+    await body.press('End');
+    await expect.poll(() => body.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+    await expect(close).toBeInViewport();
+    if (width === 1280) await body.press('Escape');
+    else await close.click();
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await expect(drawer).toBeHidden();
+    expect(await sizes()).toEqual(before);
+  }
+});
+
 test('visitor loads the MinIO package, catches a star, restarts, and exits', async ({ page }, testInfo) => {
   const objects = new Map<string, Response>();
   page.on('response', (response) => {
@@ -67,8 +112,9 @@ test('visitor loads the MinIO package, catches a star, restarts, and exits', asy
   await expect(card.getByRole('list', { name: '核心标签' }).getByRole('listitem').first()).toBeVisible();
   await expect(article.locator('time')).toBeVisible();
   await expect(article.locator('time')).toHaveAttribute('datetime', /^\d{4}-\d{2}-\d{2}T/);
-  await article.getByText('作品信息', { exact: true }).click();
-  await expect(article.locator('.card-details-body p')).toBeVisible();
+  await article.getByRole('button', { name: '作品信息', exact: true }).click();
+  await expect(article.getByRole('region', { name: gameTitle }).locator('p')).toBeVisible();
+  await article.getByRole('button', { name: '关闭作品信息' }).click();
   await expect.poll(() => card.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
   await page.screenshot({ path: testInfo.outputPath('home.png') });
   await card.click();

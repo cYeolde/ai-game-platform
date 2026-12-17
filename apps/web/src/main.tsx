@@ -220,49 +220,81 @@ function GameTile({ game, eager, onOpen, children }: {
   game: GameCard; eager: boolean; onOpen: () => void; children: ReactNode;
 }) {
   const [missingCoverUrl, setMissingCoverUrl] = useState<string>();
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const detailsTrigger = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
   const label = useId();
   const actionLabel = useId();
+  const detailsId = useId();
+  const detailsTitle = useId();
+
+  useLayoutEffect(() => {
+    if (detailsOpen) closeButton.current?.focus({ preventScroll: true });
+  }, [detailsOpen]);
+
+  function closeDetails() {
+    setDetailsOpen(false);
+    detailsTrigger.current?.focus({ preventScroll: true });
+  }
+
   return (
     <article className="game-card">
-      <Link id={`game-${game.slug}`} className="card-link" to={`/play/${game.slug}`} state={{ fromDiscover: true }}
-        aria-labelledby={`${label} ${actionLabel}`} onClick={onOpen}>
-        <div className="cover" style={{ backgroundColor: game.themeColor }}>
-          {missingCoverUrl === game.coverUrl
-            ? <span aria-hidden="true">{game.title}</span>
-            : <img src={game.coverUrl} alt="" loading={eager ? 'eager' : 'lazy'}
-              onError={() => setMissingCoverUrl(game.coverUrl)} />}
-          {game.createSample && <span className="create-sample-badge" aria-hidden="true">AI 原创</span>}
-          <span className="glass-play-overlay">
-            <span id={actionLabel} className="glass-play-pill"><span aria-hidden="true">▶</span> 开始玩</span>
-          </span>
-        </div>
-        <div className="card-content">
-          <div className="card-byline">
-            <h2 id={label}>{game.title}</h2>
-            <p className="card-author">{game.author}</p>
+      <div className="card-preview">
+        <Link id={`game-${game.slug}`} className="card-link" to={`/play/${game.slug}`} state={{ fromDiscover: true }}
+          aria-labelledby={`${label} ${actionLabel}`} onClick={onOpen}>
+          <div className="cover" style={{ backgroundColor: game.themeColor }}>
+            {missingCoverUrl === game.coverUrl
+              ? <span aria-hidden="true">{game.title}</span>
+              : <img src={game.coverUrl} alt="" loading={eager ? 'eager' : 'lazy'}
+                onError={() => setMissingCoverUrl(game.coverUrl)} />}
+            {game.createSample && <span className="create-sample-badge" aria-hidden="true">AI 原创</span>}
+            <span className="glass-play-overlay">
+              <span id={actionLabel} className="glass-play-pill"><span aria-hidden="true">▶</span> 开始玩</span>
+            </span>
           </div>
-          <p className="card-description">{game.description}</p>
-          <div className="card-metadata">
-            <ul className="tags" aria-label="核心标签">
-              {game.tags.slice(0, 2).map((tag) => <li key={tag}>{tag}</li>)}
-            </ul>
-            <time className="meta" dateTime={game.publishedAt}>{new Date(game.publishedAt).toLocaleDateString('zh-CN')}</time>
+          <div className="card-content">
+            <div className="card-byline">
+              <h2 id={label}>{game.title}</h2>
+              <p className="card-author">{game.author}</p>
+            </div>
+            <p className="card-description">{game.description}</p>
+            <div className="card-metadata">
+              <ul className="tags" aria-label="核心标签">
+                {game.tags.slice(0, 2).map((tag) => <li key={tag}>{tag}</li>)}
+              </ul>
+              <time className="meta" dateTime={game.publishedAt}>{new Date(game.publishedAt).toLocaleDateString('zh-CN')}</time>
+            </div>
           </div>
+        </Link>
+        <div className="card-drawer-viewport">
+          <section id={detailsId} aria-labelledby={detailsTitle} inert={!detailsOpen}
+            className={`card-drawer${detailsOpen ? ' is-open' : ''}`}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') closeDetails();
+            }}>
+            <header className="card-drawer-header">
+              <h3 id={detailsTitle} title={game.title}>{game.title}</h3>
+              <button ref={closeButton} className="card-drawer-close" type="button" aria-label="关闭作品信息"
+                onClick={closeDetails}>×</button>
+            </header>
+            <div className="card-drawer-body" tabIndex={0}>
+              <p>{game.description}</p>
+              {(game.createSample || game.tags.length > 2) && <ul className="tags" aria-label="其他作品信息">
+                {game.createSample && <li>由 Create 生成</li>}
+                {game.tags.slice(2).map((tag) => <li key={tag}>{tag}</li>)}
+              </ul>}
+            </div>
+          </section>
         </div>
-      </Link>
+      </div>
       <div className="card-footer">
         {children}
       </div>
-      <details className="card-details">
-        <summary>作品信息</summary>
-        <div className="card-details-body">
-          <p>{game.description}</p>
-          {(game.createSample || game.tags.length > 2) && <ul className="tags" aria-label="其他作品信息">
-            {game.createSample && <li>由 Create 生成</li>}
-            {game.tags.slice(2).map((tag) => <li key={tag}>{tag}</li>)}
-          </ul>}
-        </div>
-      </details>
+      <div className="card-details">
+        <button ref={detailsTrigger} className="card-details-toggle" type="button"
+          aria-expanded={detailsOpen} aria-controls={detailsId}
+          onClick={() => detailsOpen ? closeDetails() : setDetailsOpen(true)}>作品信息</button>
+      </div>
     </article>
   );
 }

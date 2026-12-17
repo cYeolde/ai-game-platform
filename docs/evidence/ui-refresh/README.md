@@ -48,3 +48,8 @@ PLAYWRIGHT_RUNTIME_ORIGIN=http://127.0.0.1:56881 \
 PLAYWRIGHT_CHANNEL=chrome \
 node scripts/verify-version-grace.mjs museplay-boundary
 ```
+
+## 卡片内作品信息抽屉
+
+- Chrome 在 1280 px 和 390 px 下验证抽屉完整覆盖封面，长简介可在面板内滚动，标题与关闭按钮保持可见。开合前后所有卡片的宽高和网格位置一致，关闭后焦点回到「作品信息」按钮。 [浏览器用例](../../../tests/e2e/public-play.spec.ts)
+- 干净 Node 22 容器通过 `npm ci`、lint、类型检查、23 项单测和生产构建。隔离 Compose 中完成 Web 重建，Chrome 回归 21 项通过，2 项真实 Responses 用例按配置跳过。
