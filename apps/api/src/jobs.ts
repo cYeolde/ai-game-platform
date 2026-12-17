@@ -23,6 +23,7 @@ type JobRow = Pick<GenerationJob, 'status' | 'step' | 'attempts' | 'prompt'> & {
   published_at: Date | null;
   error_code: string | null;
   events: GenerationJob['events'];
+  started_at: Date; updated_at: Date;
   mode: GenerationJob['mode']; instruction: string; base_version_id: string | null; retry_of_job_id: string | null;
   planning: GenerationJob['planning']; change_summary: string | null; version_number: number | null;
   input_tokens: string | null; output_tokens: string | null; estimated_cost: string | null;
@@ -130,6 +131,7 @@ export function registerJobs(api: FastifyInstance, database: Pool, webOrigin: st
     const { rows } = await database.query<JobRow>(`
       SELECT j.id, j.prompt, j.asset_id, j.game_id, d.game_id AS draft_game_id, j.status, j.step, j.attempts, j.result_version_id, j.error_code,
              j.mode, j.instruction, j.base_version_id, j.retry_of_job_id, v.version_number, c.planning, c.change_summary,
+             COALESCE(totals.first_event_at, j.created_at) AS started_at, j.updated_at,
              totals.*, g.slug, g.published_version_id, g.published_at, v.status AS version_status, ${matchesDraft} AS current_draft,
              COALESCE(e.events, '[]'::jsonb) AS events
         FROM generation_jobs j
@@ -138,7 +140,7 @@ export function registerJobs(api: FastifyInstance, database: Pool, webOrigin: st
         LEFT JOIN game_versions v ON v.id = j.result_version_id
         LEFT JOIN generation_checkpoints c ON c.job_id = j.id
         LEFT JOIN LATERAL (
-          SELECT sum(input_tokens) input_tokens, sum(output_tokens) output_tokens, sum(estimated_cost_microusd) estimated_cost,
+          SELECT min(created_at) first_event_at, sum(input_tokens) input_tokens, sum(output_tokens) output_tokens, sum(estimated_cost_microusd) estimated_cost,
                  count(*) FILTER (WHERE model_name IS NOT NULL OR input_tokens IS NOT NULL OR output_tokens IS NOT NULL)::int model_calls,
                  count(estimated_cost_microusd)::int price_calls
             FROM agent_events WHERE job_id = j.id
@@ -146,7 +148,13 @@ export function registerJobs(api: FastifyInstance, database: Pool, webOrigin: st
         LEFT JOIN LATERAL (
           SELECT jsonb_agg(jsonb_build_object(
             'attempt', a.attempt, 'agent', a.agent, 'step', a.step, 'type', a.event_type, 'summary', a.summary,
-            'durationMs', a.duration_ms, 'modelName', a.model_name, 'inputTokens', a.input_tokens,
+            'durationMs', CASE WHEN a.event_type = 'failed' THEN
+              (SELECT round(greatest(0, extract(epoch FROM (a.created_at - started.created_at)) * 1000))
+                 FROM agent_events started
+                WHERE started.job_id = j.id AND started.attempt = a.attempt AND started.step = a.step
+                  AND started.agent = a.agent AND started.event_type = 'started' AND started.id < a.id
+                ORDER BY started.id DESC LIMIT 1)
+              ELSE a.duration_ms END, 'modelName', a.model_name, 'inputTokens', a.input_tokens,
             'outputTokens', a.output_tokens, 'diagnosticCodes', a.diagnostic_codes, 'at', to_char(a.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
           ) ORDER BY a.id) AS events
           FROM (SELECT * FROM agent_events WHERE job_id = j.id ORDER BY id DESC LIMIT 50) a
@@ -172,6 +180,9 @@ export function registerJobs(api: FastifyInstance, database: Pool, webOrigin: st
       status: job.status,
       step: job.step,
       attempts: job.attempts,
+      timing: { startedAt: job.started_at.toISOString(),
+        totalDurationMs: job.status === 'succeeded' || job.status === 'failed'
+          ? Math.max(0, job.updated_at.getTime() - job.started_at.getTime()) : null },
       events: job.events,
       result: job.result_version_id && job.version_status ? {
         gameId: job.game_id, versionId: job.result_version_id, availability: job.version_status,

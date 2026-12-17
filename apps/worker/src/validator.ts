@@ -3,7 +3,7 @@ import type { AnyNode, CallExpression, Expression, ForStatement, Function as Ast
 import { maxGameBytes } from '../../../packages/contracts/src/generation.js';
 import type { Diagnostic } from '../../../packages/contracts/src/generation.js';
 
-export const validatorVersion = 7;
+export const validatorVersion = 8;
 const gameKeys = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a', 'd', 'w', 's', ' ']);
 const mathMethods = new Set(['abs', 'min', 'max', 'round', 'floor', 'ceil', 'trunc', 'sqrt', 'sin', 'cos', 'pow', 'sign', 'hypot', 'atan2']);
 const drawArity = new Map([['clear', [1]], ['rect', [5]], ['circle', [4]], ['line', [5, 6]], ['text', [4, 5]], ['image', [5]]]);
@@ -16,6 +16,7 @@ type Scope = ReadonlyMap<string, Binding>;
 const maxDiagnostics = 12;
 const maxLoopIterations = 128;
 const maxNestedIterations = 512;
+const maxExecutionCost = 40_000;
 const loopRule = 'Use for (let i = 0; i < N; i++) with an integer literal N from 1 to ' + maxLoopIterations +
   '. The product of nested bounds must be at most ' + maxNestedIterations + '. Do not reassign the index in the body.';
 const loopControlRule = 'Replace break and continue with an if guard or a local flag. A helper may also return early.';
@@ -29,6 +30,8 @@ export const coderContract = [
   'init returns plain game state. Use config.width, config.height, config.seed and config.assets. Canvas is 720 by 450.',
   'update mutates game state, uses dtMs in milliseconds and returns nothing while running or {outcome:"win"|"lose",score:number,reason:string}.',
   'Use input.keys.includes with a literal supported key: ' + JSON.stringify([...gameKeys]) + '. The space key is one literal space. Use input.justPressed.includes for one-frame key edges. Pointer has x, y, down, justPressed.',
+  "Use lowercase literal WASD keys 'w', 'a', 's', 'd' for both input methods.",
+  'Use small fixed arrays, typically 16–24 active entities at most and no more than 24 decorative stars. Keep loop bodies short, avoid unnecessary nested loops, and move static work out of per-frame loops.',
   'draw offers clear(color), rect(x,y,w,h,color), circle(x,y,r,color), line(x1,y1,x2,y2,color,width?), text(text,x,y,color,size?), image(assetId,x,y,w,h).',
   drawScopeMessage,
   'If an asset is provided, render must directly draw.image with that exact string ID, positive dimensions, and a position where it is visible on the canvas during play.',
@@ -174,7 +177,10 @@ class GameValidator {
 
   private charge(node: Node, cost: number) {
     this.executionCost += cost * this.loopCost;
-    if (this.executionCost > 20_000) reject(node, 'EXECUTION_COMPLEXITY', 'Simplify loops and helpers to reduce per-frame work.');
+    if (this.executionCost > maxExecutionCost) {
+      reject(node, 'EXECUTION_COMPLEXITY',
+        'Use small fixed arrays (16–24 entities, up to 24 stars), shorter loop bodies and fewer nested loops or repeated helper calls.');
+    }
   }
 
   private count(node: Node) {
@@ -394,7 +400,7 @@ class GameValidator {
                  object.property.type === 'Identifier' && ['keys', 'justPressed'].includes(object.property.name)) {
         const key = args[0];
         if (args.length !== 1 || key?.type !== 'Literal' || typeof key.value !== 'string' || !gameKeys.has(key.value)) {
-          reject(node, 'UNSUPPORTED_INPUT_KEY', 'Use one literal key supported by the Shell: ' + JSON.stringify([...gameKeys]));
+          reject(node, 'UNSUPPORTED_INPUT_KEY', 'Use one literal key supported by the Shell. WASD keys must be lowercase: ' + JSON.stringify([...gameKeys]));
         }
         allowed = true;
       }

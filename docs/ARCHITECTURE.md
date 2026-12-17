@@ -49,7 +49,7 @@ flowchart LR
   Runtime --> S3
 ```
 
-- Worker 校验上传图片后，用其生成最长边 768 像素的 WebP 缩略图。Planner 的 Responses 请求包含创意、素材 ID、媒体类型、尺寸和该缩略图。无附图任务仅发送文本。Coder 的请求包含经 Zod 校验的设计、Runtime 能力说明及素材 ID，修复时另附上一份候选和结构化诊断。图片缩略图只发给 Planner。所有调用使用 `store: false`，Planner 超时 45 秒，Coder 每次 90 秒。
+- Worker 校验上传图片后，用其生成最长边 768 像素的 WebP 缩略图。Planner 的 Responses 请求包含创意、素材 ID、媒体类型、尺寸和该缩略图。无附图任务仅发送文本。Coder 的请求包含经 Zod 校验的设计、Runtime 能力说明及素材 ID，修复时另附上一份候选和结构化诊断。图片缩略图只发给 Planner。所有调用使用 `store: false`，Planner 超时 45 秒，Coder 与 Patcher 每次超时 150 秒。支持 Responses 思考强度的模型和网关可配置 `OPENAI_REASONING_EFFORT`，留空时省略该字段。
 - `generation_checkpoints` 保存规划、最近候选、校验诊断、已通过的摘要和规则版本。Worker 在发起修复前持久化保留序号，每个任务最多消耗两次。进程中断后复用已提交的工件。`agent_events` 记录各阶段、耗时和模型返回的可用 token 用量。浏览器只展示受控摘要。
 - Acorn Validator 核验单次注册、同步回调、局部绑定、受限语法与绘图、素材引用以及静态执行成本。Worker 只解析源码。通过后的源码与固定 HTML、Shell、CSS、manifest、封面及登记素材组成版本包。自带素材的封面转码为 WebP，无素材的封面由固定 SVG 模板生成。
 - `generation_package_attempts` 在上传前保存候选版本。每次领取使用独立对象前缀，Worker 逐项读回核对 MIME、长度和 SHA-256。数据库短事务检查当前领取，写入 `ready` 版本、成功状态和完成事件。候选版本无引用时，可用任务领取序号和版本记录核查孤立前缀。数据库提交结果不明时先按结果版本对账。维护清理应等待旧领取失效及在途请求结束。

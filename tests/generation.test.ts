@@ -57,6 +57,22 @@ describe('generated source', () => {
     expect(validateGame('const = ;\n' + invalid, assetId)).toMatchObject([{ code: 'INVALID_SYNTAX' }]);
   });
 
+  it('allows a moderate weighted budget and rejects a much heavier callback', () => {
+    const update = 'for (let i = 0; i < 24; i++) { for (let j = 0; j < 20; j++) { BODY } }';
+    const source = (repetitions: number) => playable.replace('if (state.x >= 5)', update.replace('BODY',
+      'state.x += Math.abs(state.width - state.x); '.repeat(repetitions)) + ' if (state.x >= 5)');
+    expect(validateGame(source(6), assetId)).toEqual([]);
+    expect(validateGame(source(18), assetId)).toMatchObject([{ code: 'EXECUTION_COMPLEXITY' }]);
+    expect(validateGame(source(6).replace('j < 20', 'j < 24'), assetId)).toMatchObject([{ code: 'LOOP_BOUND' }]);
+  });
+
+  it('accepts lowercase WASD and explains why uppercase literals are rejected', () => {
+    expect(validateGame(playable.replace('ArrowRight', 'd'), assetId)).toEqual([]);
+    expect(validateGame(playable.replace('ArrowRight', 'D'), assetId)).toMatchObject([{
+      code: 'UNSUPPORTED_INPUT_KEY', message: expect.stringContaining('WASD keys must be lowercase'),
+    }]);
+  });
+
   it.each([
     ['let x = ;', 'INVALID_SYNTAX'],
     ['defineGame({});', 'REGISTRATION'],
@@ -104,6 +120,7 @@ describe('Responses integration', () => {
     expect(plan.value).toEqual({ decision: 'allow', design });
     if (plan.value.decision !== 'allow') throw new Error('Expected allowed plan');
     const code = await model.code(plan.value.design, signal, { source: invalid, diagnostics });
+    expect(inputs[0]).not.toHaveProperty('reasoning');
     expect(inputs[0]).toMatchObject({ store: false, input: [{ content: [
       { type: 'input_text' }, { type: 'input_image', image_url: expect.stringMatching(/^data:image\/webp;base64,/) },
     ] }] });
@@ -147,6 +164,29 @@ describe('Responses integration', () => {
         throw new Error('Expected the stage deadline to have elapsed');
       });
       await expect(model.plan('移动游戏', null, new AbortController().signal)).rejects.toMatchObject({ code: 'MODEL_TIMEOUT' });
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+
+  it('sends configured reasoning effort and gives both coding paths 150 seconds', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort());
+    const model = responsesModel({
+      OPENAI_API_KEY: 'fixture', OPENAI_BASE_URL: 'http://localhost:12345/v1', OPENAI_MODEL: 'fixture',
+      OPENAI_REASONING_EFFORT: 'low',
+    }, async (_input, init) => {
+      expect(JSON.parse(String(init?.body))).toMatchObject({ reasoning: { effort: 'low' } });
+      init?.signal?.throwIfAborted();
+      throw new Error('Expected the deadline to have elapsed');
+    });
+    const signal = new AbortController().signal;
+    try {
+      await expect(model.code(design, signal)).rejects.toMatchObject({
+        code: 'MODEL_TIMEOUT', modelResult: { durationMs: expect.any(Number) },
+      });
+      await expect(model.patch({ decision: 'allow', design }, { ...design, design, source: playable }, signal))
+        .rejects.toMatchObject({ code: 'MODEL_TIMEOUT', modelResult: { durationMs: expect.any(Number) } });
+      expect(timeout.mock.calls).toEqual([[150_000], [150_000]]);
     } finally {
       timeout.mockRestore();
     }

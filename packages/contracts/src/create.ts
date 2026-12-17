@@ -84,6 +84,7 @@ export const jobResponse = z.object({
   status: z.enum(['pending', 'running', 'succeeded', 'failed']),
   step: z.string(),
   attempts: z.number().int().nonnegative(),
+  timing: z.object({ startedAt: z.iso.datetime(), totalDurationMs: z.int().nonnegative().nullable() }).optional(),
   events: z.array(z.object({
     attempt: z.number().int().positive(),
     agent: z.string(),

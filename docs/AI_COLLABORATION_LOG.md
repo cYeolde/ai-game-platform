@@ -150,3 +150,10 @@
 - 用户确认自研 Typed StateGraph、版本原子切换、独立 Smoke 服务和五步验收。用户把模型合规合并到规划响应，将新绘图和音效延后，并确认 Remix 通过 API 交付。
 - Codex 实现 SQL 迁移、fencing、生成与修复、API 和 Studio。人工确认阶段范围并保留原样例包。验收使用 Node 22、隔离 Compose、Chrome、显式测试响应和真实 Responses。
 - 构建与复跑发现隔离端口占用、浏览器输入焦点和旧断言命中重复文本。使用空闲端口、明确激活画布并将断言限定到任务日志。各场次和错误记录见[多轮版本迭代验收](evidence/version-iteration/README.md)。
+
+### 2026-12-18 · 《橘猫宇航员》生成与计时修复
+
+- 用户在默认站两次复现静态复杂度拒绝和修复超时。Codex 补发 Coder/Patcher 开始事件，让 Studio 按秒更新累计时间，按同一领取中的首尾事件计算失败步骤耗时，并从任务时间单独计算终态总耗时。Coder/Patcher 请求上限提高到 150 秒。思考强度留空时继续使用模型网关默认值。
+- Validator 加权回调预算从 20,000 调整至 40,000，保留固定循环和嵌套上界以及隔离 Smoke。生成提示建议缩小实体、星星数组，并提醒使用小写 WASD。
+- 干净 Node 22 安装、lint、类型检查、39 项单测和构建通过。隔离 Compose 的 5 项 Chrome 回归包含模型超时和版本迭代。另用真实 Responses 和原附图通过生成、预览、发布及访客加载。验收任务为 `6e173c50-1be7-4490-b481-9a21eb8ce5dc`，版本为 `f8de4bae-af9c-4a6a-b2c9-7205468f0b3d`。Planner 18.3 秒、Coder 97.3 秒，首稿仍收到 `UNSUPPORTED_INPUT_KEY` 和 `EXECUTION_COMPLEXITY`，一次修复耗时 82.9 秒并通过 AST 和 Smoke。任务总耗时 198.9 秒，Chrome 确认计时运行时递增、终态锁定、附图已加载且版本可发布。
+- 默认 Compose 已重建并保留原 PostgreSQL 与 MinIO 卷。Chrome 核对 `/assets/index-DhhaeG_a.js` 和样例游戏就绪，默认 Worker 核对 Validator 版本为 8。

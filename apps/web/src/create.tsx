@@ -26,7 +26,7 @@ interface ProgressStage {
   repairBadge?: string;
 }
 
-function deriveStageProgress(job: GenerationJob): { percent: number; stages: ProgressStage[]; totalDuration?: string } {
+function deriveStageProgress(job: GenerationJob): { percent: number; stages: ProgressStage[] } {
   const stepOrder: Record<string, number> = {
     queued: 0,
     checking_input: 0,
@@ -130,7 +130,6 @@ function deriveStageProgress(job: GenerationJob): { percent: number; stages: Pro
   return {
     percent,
     stages,
-    totalDuration: generationDuration(job),
   };
 }
 
@@ -501,7 +500,15 @@ function JobProgress({ jobId, onSessionExpired, draftRevision, expectedGameId, i
     };
   }, [jobId, onSessionExpired, draftRevision, expectedGameId, onJobUpdate]);
 
+  const [now, setNow] = useState(Date.now);
+  const active = job?.status === 'pending' || job?.status === 'running';
+  useEffect(() => {
+    if (!active) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [active]);
   const progress = job ? deriveStageProgress(job) : null;
+  const totalDuration = job && generationDuration(job, now);
 
   return (
     <section className="glass-card progress-card" aria-label="任务进度">
@@ -516,7 +523,7 @@ function JobProgress({ jobId, onSessionExpired, draftRevision, expectedGameId, i
             <span className="meta">· {steps[job.step] ?? job.step}</span>
           </p>
           <div className="progress-stats">
-            {progress.totalDuration && <span>累计 {progress.totalDuration}</span>}
+            {totalDuration && <span>累计 {totalDuration}</span>}
             <span className="progress-pct">{progress.percent}%</span>
           </div>
         </div>
@@ -573,7 +580,9 @@ function JobProgress({ jobId, onSessionExpired, draftRevision, expectedGameId, i
             {job.events.map((event, index) => <li key={index}>
               <strong>{event.agent}</strong> {event.summary}
               {event.diagnosticCodes?.length ? ' · ' + event.diagnosticCodes.join(', ') : ''}
-              {typeof event.durationMs === 'number' && <span className="meta"> ({formatDuration(event.durationMs)})</span>}
+              {typeof event.durationMs === 'number' && <span className="meta">（{
+                event.step === 'completed' ? '任务耗时' : event.type === 'retryable_error' ? '领取后耗时' : '本步耗时'
+              } {formatDuration(event.durationMs)}）</span>}
             </li>)}
           </ol>}
         </div>

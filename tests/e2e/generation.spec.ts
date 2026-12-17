@@ -143,6 +143,11 @@ test.describe('P3 Responses fixture', () => {
       .toMatchObject({ status: 'failed', result: null, error: { code: 'MODEL_TIMEOUT', step: 'planning' } });
     const job = await read();
     expect(job.events.some((event) => event.agent === 'Coder')).toBe(false);
+    const failed = job.events.at(-1);
+    expect(failed).toMatchObject({ agent: 'Planner', type: 'failed' });
+    expect(failed?.durationMs).toBeGreaterThanOrEqual(44_000);
+    expect(failed?.durationMs).toBeLessThan(50_000);
+    expect(job.timing?.totalDurationMs).toBeGreaterThanOrEqual(failed!.durationMs!);
     await writeFile(info.outputPath('model-timeout.json'), JSON.stringify({
       jobId, status: job.status, result: job.result, error: job.error, events: job.events,
     }, null, 2) + '\n');

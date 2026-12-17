@@ -13,7 +13,12 @@ export function stageDuration(events: Event[], steps: string[]) {
   return formatRecordedDuration(durations);
 }
 
-export function generationDuration({ status, events }: Pick<GenerationJob, 'status' | 'events'>) {
+export function generationDuration({ status, events, timing }: Pick<GenerationJob, 'status' | 'events' | 'timing'>, now = Date.now()) {
+  if (status === 'pending' || status === 'running') {
+    const start = timing?.startedAt ?? events[0]?.at;
+    if (start) return formatDuration(Math.max(0, now - Date.parse(start)));
+  }
+  if (timing?.totalDurationMs != null) return formatDuration(timing.totalDurationMs);
   const terminal = events.at(-1);
   if (terminal?.durationMs != null && (
     (status === 'succeeded' && terminal.step === 'completed' && terminal.type === 'completed') ||

@@ -22,10 +22,21 @@ describe('generation duration', () => {
     expect(stageDuration(failed, ['uploading'])).toBeUndefined();
   });
 
-  it('estimates from timed steps during generation or when the terminal event has no duration', () => {
+  it('uses the clock while active and estimates from recorded steps for older terminal responses', () => {
     const previous = events.slice(0, -1);
     const failure = { ...previous.at(-1)!, type: 'failed', durationMs: null };
-    expect(generationDuration({ status: 'running', events: previous })).toBe('44.7s');
+    const start = Date.parse(previous[0]!.at);
+    expect(generationDuration({ status: 'running', events: previous }, start + 45_000)).toBe('45.0s');
+    expect(generationDuration({ status: 'running', events: previous }, start + 46_000)).toBe('46.0s');
     expect(generationDuration({ status: 'failed', events: [...previous, failure] })).toBe('44.7s');
+  });
+
+  it('uses server timing before any event and keeps failure total separate from a request duration', () => {
+    const timing = { startedAt: '2026-12-18T00:00:00Z', totalDurationMs: null };
+    const start = Date.parse(timing.startedAt);
+    expect(generationDuration({ status: 'pending', events: [], timing }, start + 2_000)).toBe('2.0s');
+    const failure = { ...events.at(-1)!, step: 'repairing', type: 'failed', durationMs: 150_016 };
+    expect(generationDuration({ status: 'failed', events: [failure], timing: { ...timing, totalDurationMs: 241_713 } },
+      start + 999_000)).toBe('241.7s');
   });
 });

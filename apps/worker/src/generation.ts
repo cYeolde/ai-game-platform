@@ -78,6 +78,9 @@ export async function generate(database: Pool, storage: Storage, model: Model, j
     const patch = job.mode !== 'create';
     step = repair ? 'repairing' : 'coding';
     agent = patch ? 'Patcher' : 'Coder';
+    if (!repair) {
+      await progress('started', patch ? '正在按规划修改游戏脚本。' : '正在根据已保存的规划生成游戏脚本。');
+    }
     const revision = checkpoint.repairs_reserved;
     const correction = repair && checkpoint.candidate !== null
       ? { source: checkpoint.candidate, diagnostics: checkpoint.diagnostics ?? [] } : undefined;
@@ -215,7 +218,7 @@ export async function generate(database: Pool, storage: Storage, model: Model, j
     }
     if (error instanceof GenerationError) {
       await recordProgress(database, job, { step, agent, type: 'failed', summary: error.message, errorCode: error.code,
-        durationMs: error.modelResult?.durationMs ?? Math.round(performance.now() - started), ...error.modelResult?.usage });
+        durationMs: error.modelResult?.durationMs ?? null, ...error.modelResult?.usage });
       return;
     }
     console.warn('Worker stage interrupted, lease will expire', { jobId: job.id, attempt: job.attempts, step });
