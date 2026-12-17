@@ -48,7 +48,7 @@ export function AuthForm({ register, user, sessionError, onSession }: {
   return (
     <main className="container account-layout">
       <section className="account-panel" aria-labelledby="account-title">
-        <div className="auth-brand" aria-hidden="true">✦ Museplay</div>
+        <div className="auth-brand" aria-hidden="true">Museplay</div>
         <h1 id="account-title">{title}</h1>
         <p className="auth-subtitle">{register ? '创建账号以创作、保存草稿并发布你的互动游戏' : '登录以继续创作、管理草稿与收藏作品'}</p>
         <nav className="auth-tabs" aria-label="登录或注册">
@@ -63,7 +63,7 @@ export function AuthForm({ register, user, sessionError, onSession }: {
           {error && <p className="form-error" role="alert">{error}</p>}
           <button className="auth-submit" disabled={busy}>{busy ? '提交中…' : title}</button>
         </form>
-        <div className="auth-divider">第三方账号（OAuth 扩展位）</div>
+        <div className="auth-divider">第三方账号</div>
         <div className="oauth-row">
           <button type="button" className="secondary oauth-btn"
             onClick={() => setOauthTip('Google OAuth 接入方案已纳入系统设计文档，当前请使用邮箱登录或注册。')}>Google</button>

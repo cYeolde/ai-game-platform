@@ -89,17 +89,10 @@ export function Play({ slug, nextSlug, loadNext, session }: {
     setAttempt((current) => current + 1);
   }
 
-  const sandboxLabel = load.phase === 'loaded' ? '安全沙箱运行中'
-    : load.phase === 'failed' ? '沙箱加载异常' : '正在连接远端沙箱';
-
   return (
     <main className="container play-page page-enter">
       <div className="play-topbar">
         <Link className="back-link" to="/discover"><span aria-hidden="true">← </span>返回发现</Link>
-        <div className="sandbox-pill">
-          <span className={`status-dot ${load.phase}`} aria-hidden="true" />
-          <span>{sandboxLabel}</span>
-        </div>
       </div>
 
       <div className="play-stage-row">

@@ -7,6 +7,8 @@ import { draftInput, draftResponse, savedDraft } from '../../../packages/contrac
 import type { Draft } from '../../../packages/contracts/src/studio.js';
 import { IterationComposer, StudioHistory, useHistory } from './studio-history.js';
 import { GameFrame, loadManifest } from './game-frame.js';
+import { ImageUploadField } from './image-upload.js';
+import type { SelectedImageFile } from './image-upload.js';
 import { formatDuration, generationDuration, stageDuration } from './generation-duration.js';
 import { ApiError, displayError, jsonPost, requestApi } from './http.js';
 
@@ -75,36 +77,36 @@ function deriveStageProgress(job: GenerationJob): { percent: number; stages: Pro
   const stageSpecs: { title: string; activeDesc: string; doneDesc: string; pendingDesc: string; steps: string[] }[] = [
     {
       title: '1. 理解创意与素材',
-      activeDesc: job.step === 'queued' ? '任务已进入队列，等待工作节点领取…' : '正在解析游戏规则、操作方式与附图素材…',
+      activeDesc: job.step === 'queued' ? '任务已进入队列，正在准备开始…' : '正在解析游戏规则、操作方式与附图素材…',
       doneDesc: '已完成创意拆解与玩法规划',
-      pendingDesc: '解析玩法规则与多模态素材',
+      pendingDesc: '解析玩法规则与参考图片',
       steps: ['checking_input', 'planning'],
     },
     {
       title: '2. 编写互动游戏代码',
-      activeDesc: 'Coder Agent 正在编写受限 Canvas 2D 游戏逻辑…',
+      activeDesc: '正在编写游戏交互与玩法逻辑…',
       doneDesc: '已完成游戏主循环、交互与胜负逻辑编写',
-      pendingDesc: '生成符合沙箱契约的游戏脚本',
+      pendingDesc: '生成可交互的游戏逻辑与画面',
       steps: ['coding'],
     },
     {
-      title: '3. 安全与玩法自动校验',
-      activeDesc: job.step === 'repairing' ? '发现代码问题，AI 正在自动修复并复检…' : '正在执行 AST 安全白名单与协议校验…',
-      doneDesc: '已通过 AST 安全白名单与运行协议校验',
-      pendingDesc: '静态 AST 安全审查与自动修复',
+      title: '3. 玩法与稳定性检查',
+      activeDesc: job.step === 'repairing' ? '发现代码问题，AI 正在自动修复并复检…' : '正在检查游戏代码与运行稳定性…',
+      doneDesc: '已通过玩法与稳定性检查',
+      pendingDesc: '自动检查代码质量并修复问题',
       steps: ['validating', 'smoke_testing', 'repairing'],
     },
     {
-      title: '4. 打包并上传云端存储',
-      activeDesc: '正在封装版本清单 manifest 并同步至对象存储…',
-      doneDesc: '产物已写入对象存储并通过可读性校验',
-      pendingDesc: '封装运行包并上传至对象存储',
+      title: '4. 打包游戏资源',
+      activeDesc: '正在打包游戏资源并准备试玩环境…',
+      doneDesc: '游戏包已准备就绪',
+      pendingDesc: '打包游戏并准备试玩',
       steps: ['packaging', 'uploading'],
     },
     {
       title: '5. 试玩就绪',
-      activeDesc: '即将开放安全沙箱试玩…',
-      doneDesc: '已就绪，可在右侧安全沙箱试玩并发布',
+      activeDesc: '即将开放试玩…',
+      doneDesc: '已就绪，可在右侧试玩并发布',
       pendingDesc: '完成后可在右侧预览或发布到广场',
       steps: [],
     },
@@ -142,7 +144,7 @@ export function Create({ onSessionExpired, initialDraft }: { onSessionExpired: (
   const [prompt, setPrompt] = useState(initialDraft?.prompt ?? '');
   const [removeAsset, setRemoveAsset] = useState(false);
   const [pendingImage, setPendingImage] = useState(false);
-  const [selectedFile, setSelectedFile] = useState<{ name: string; url: string } | null>(null);
+  const [selectedFile, setSelectedFile] = useState<SelectedImageFile | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [saveConflict, setSaveConflict] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -231,8 +233,10 @@ export function Create({ onSessionExpired, initialDraft }: { onSessionExpired: (
 
   function onFileSelected(file: File | undefined) {
     if (selectedFile) URL.revokeObjectURL(selectedFile.url);
+    submission.current = null;
+    setSaved(false);
     if (file) {
-      setSelectedFile({ name: file.name, url: URL.createObjectURL(file) });
+      setSelectedFile({ name: file.name, size: file.size, url: URL.createObjectURL(file) });
       setPendingImage(true);
     } else {
       setSelectedFile(null);
@@ -344,10 +348,6 @@ export function Create({ onSessionExpired, initialDraft }: { onSessionExpired: (
             <Link to="/me/bookmarks">我的收藏</Link>
           </nav>
         </div>
-        <div className="sandbox-pill">
-          <span className="status-dot" aria-hidden="true" />
-          <span>Multi-Agent 安全沙箱构建</span>
-        </div>
       </div>
 
       <div className="studio-layout">
@@ -360,23 +360,19 @@ export function Create({ onSessionExpired, initialDraft }: { onSessionExpired: (
                 placeholder="描述玩法、操作和获胜条件。例如：移动篮子接住星星，30 秒内收集 10 颗。" />
             </div>
             {editable && <>
-              <div className="upload-field">
-                <label>附图（可选，最大 5 MiB）
-                  <input name="image" type="file" disabled={submitting} accept={imageMediaTypes.join(',')}
-                    onChange={(event) => onFileSelected(event.target.files?.[0])} />
-                </label>
-              </div>
-              {selectedFile && (
-                <div className="asset-preview-chip">
-                  <img src={selectedFile.url} alt="" />
-                  <span>{selectedFile.name}</span>
-                </div>
-              )}
+              <ImageUploadField
+                id="game-image"
+                label="附图"
+                hint="可选 · 最大 5 MiB"
+                accept={imageMediaTypes.join(',')}
+                disabled={submitting}
+                file={selectedFile}
+                onFileChange={onFileSelected}
+              />
               {draft?.assetId && <label className="remove-asset">
                 <input type="checkbox" checked={removeAsset} disabled={submitting || pendingImage}
                   onChange={(event) => setRemoveAsset(event.target.checked)} />移除已保存的附图
               </label>}
-              <small>附图的缩略图会发送给规划模型。发布后，访客可读取游戏包中的图片。</small>
               {submitError && <p className="form-error" role="alert">{submitError}</p>}
               {saved && <p className="meta" role="status">草稿已保存。</p>}
               {saveConflict && <button type="button" className="secondary" disabled={submitting} onClick={() => void readLatest()}>
@@ -438,11 +434,16 @@ export function Create({ onSessionExpired, initialDraft }: { onSessionExpired: (
               }} onConflict={history.reload} />
           ) : (
             <div className="preview-empty">
-              <div style={{ fontSize: '22px' }} aria-hidden="true">✦</div>
+              <div className="preview-empty-icon" aria-hidden="true">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+                  <rect x="3" y="4.5" width="18" height="15" rx="3.5" stroke="currentColor" strokeWidth="1.6" />
+                  <path d="M10 9.5L15 12L10 14.5V9.5Z" fill="currentColor" />
+                </svg>
+              </div>
               <p style={{ margin: 0 }}>
                 {jobId
-                  ? (activeJob?.status === 'failed' ? '本次生成未能完成，请调整创意后重新提交。' : 'AI 正在构建你的互动游戏，完成后可在此安全沙箱中即时试玩。')
-                  : '提交创意后，可在这里查看构建进度并在安全沙箱中试玩生成结果。'}
+                  ? (activeJob?.status === 'failed' ? '本次生成未能完成，请调整创意后重新提交。' : 'AI 正在创作你的互动游戏，完成后可在这里即时试玩。')
+                  : '提交创意后，可在这里查看进度并即时试玩生成结果。'}
               </p>
             </div>
           )}
@@ -537,7 +538,7 @@ function JobProgress({ jobId, onSessionExpired, draftRevision, expectedGameId, i
             <li key={stage.index} className={`stage-item ${stage.status}`}>
               <span className={`stage-badge-icon ${stage.status}`} aria-hidden="true">
                 {stage.status === 'done' ? '✓'
-                  : stage.status === 'healed' ? '✦'
+                  : stage.status === 'healed' ? '✓'
                   : stage.status === 'failed' ? '!'
                   : stage.status === 'active' ? '◌'
                   : stage.index}
@@ -746,7 +747,7 @@ function VersionActions({ jobId, version, publicVersionId, publicationRevision, 
     {!load && (
       <div className="preview-empty">
         <div style={{ fontSize: '22px' }} aria-hidden="true">▷</div>
-        <p style={{ margin: 0 }}>新版本已构建完成，点击下方按钮在隔离沙箱中试玩确认。</p>
+        <p style={{ margin: 0 }}>新版本已准备就绪，点击下方按钮即可开始试玩。</p>
         <button type="button" disabled={previewLoading} onClick={() => void openPreview()}>
           {previewLoading ? '正在加载预览…' : previewError ? '重试预览' : '预览游戏'}
         </button>
@@ -768,7 +769,7 @@ function VersionActions({ jobId, version, publicVersionId, publicationRevision, 
         {publication ? <>已发布 · <Link to={'/play/' + publication.slug}>打开公开游戏</Link></>
           : !canPublish ? '此版本当前不可发布。'
           : confirmed ? '试玩已确认，可发布到发现广场'
-          : '完成沙箱试玩预览后即可发布'}
+          : '完成试玩预览后即可发布'}
       </div>
       <div className="version-dock-btns">
         {!publication && canPublish && previewReady && confirmed && (

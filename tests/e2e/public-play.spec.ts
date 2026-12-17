@@ -7,18 +7,12 @@ const gameTitle = '星星接力';
 const runtimeOrigin = process.env.PLAYWRIGHT_RUNTIME_ORIGIN ?? 'http://127.0.0.1:8081';
 const packageFiles = ['cover.png', 'manifest.json', 'index.html', 'runtime.css', 'runtime-shell.js', 'game.js'];
 
-test('welcome uses published covers and opens the separate discovery gallery', async ({ page }) => {
+test('welcome opens the separate discovery gallery with published covers', async ({ page }) => {
   const published = () => page.waitForResponse((response) => new URL(response.url()).pathname === '/api/discover');
-  const welcomeFetch = published();
   await page.goto('/');
   await expect(page.getByRole('heading', { name: '一句灵感，即刻开玩' })).toBeVisible();
-  const welcomeResponse = await welcomeFetch;
-  expect(welcomeResponse.ok()).toBe(true);
-  const { items } = gamePage.parse(await welcomeResponse.json());
-  expect(items.length).toBeGreaterThan(0);
-  const cover = page.locator('.hero-peek-card').first().locator('img');
-  await expect(cover).toHaveAttribute('src', items[0]!.coverUrl);
-  await expect.poll(() => cover.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+  await expect(page.locator('.hero-peek-card')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '进入发现广场' })).toBeVisible();
 
   const discoverFetch = published();
   await page.getByRole('button', { name: '开始探索' }).click();
@@ -27,9 +21,11 @@ test('welcome uses published covers and opens the separate discovery gallery', a
   const discoveryResponse = await discoverFetch;
   expect(discoveryResponse.ok()).toBe(true);
   const gallery = gamePage.parse(await discoveryResponse.json());
+  expect(gallery.items.length).toBeGreaterThan(0);
   const firstCard = page.locator('.game-card .card-link').first();
   await expect(firstCard).toHaveAttribute('href', '/play/' + gallery.items[0]!.slug);
   await expect(firstCard.locator('img')).toHaveAttribute('src', gallery.items[0]!.coverUrl);
+  await expect.poll(() => firstCard.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
 });
 
 test('leaving the welcome page cancels the delayed discovery navigation', async ({ page }) => {

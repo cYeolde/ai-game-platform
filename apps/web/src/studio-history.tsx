@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { jobHistory, versionHistory } from '../../../packages/contracts/src/studio.js';
 import { ApiError, displayError, requestApi } from './http.js';
+import { ImageUploadField } from './image-upload.js';
 
 export type Versions = ReturnType<typeof versionHistory.parse>;
 type Jobs = ReturnType<typeof jobHistory.parse>;
@@ -89,11 +90,16 @@ export function IterationComposer({ versionNumber, busy, submit }: {
       <textarea required id="iteration-instruction" name="instruction" maxLength={4000} rows={4} disabled={busy}
         placeholder={'基于 v' + versionNumber + ' 描述要修改的玩法或画面'} />
     </div>
-    <div className="form-field">
-      <label htmlFor="iteration-image">替换附图（可选）</label>
-      <input id="iteration-image" type="file" name="image" accept="image/png,image/jpeg,image/webp" disabled={busy} />
-      <label><input type="checkbox" name="removeAsset" disabled={busy} /> 移除基版附图</label>
-    </div>
+    <ImageUploadField
+      id="iteration-image"
+      label="替换附图"
+      hint="可选 · 最大 5 MiB"
+      accept="image/png,image/jpeg,image/webp"
+      disabled={busy}
+    />
+    <label className="remove-asset">
+      <input type="checkbox" name="removeAsset" disabled={busy} />移除基版附图
+    </label>
     <button disabled={busy}>生成下一版</button>
   </form>;
 }

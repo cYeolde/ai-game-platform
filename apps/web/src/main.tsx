@@ -25,20 +25,9 @@ function discover(cursor: string | undefined, signal: AbortSignal) {
 
 function Landing() {
   const navigate = useNavigate();
-  const [previewGames, setPreviewGames] = useState<GameCard[]>([]);
   const [leaving, setLeaving] = useState(false);
   const touchStartY = useRef<number | null>(null);
   const transitionTimer = useRef<number | undefined>(undefined);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void discover(undefined, controller.signal)
-      .then((page) => {
-        if (!controller.signal.aborted) setPreviewGames(page.items.slice(0, 4));
-      })
-      .catch(() => {});
-    return () => controller.abort();
-  }, []);
 
   const enterDiscover = useCallback(() => {
     if (transitionTimer.current !== undefined) return;
@@ -75,9 +64,9 @@ function Landing() {
   return (
     <main className={`landing-screen${leaving ? ' is-leaving' : ''}`} aria-label="欢迎开始页">
       <div className="hero-inner">
-        <span className="hero-badge"><span aria-hidden="true">✦</span> AI 原生互动游戏平台</span>
+        <span className="hero-badge">AI 原生互动游戏平台</span>
         <h1 className="hero-title">一句灵感，即刻开玩</h1>
-        <p className="hero-subtitle">用自然语言与图片在安全沙箱中创作可玩的小游戏，探索社区里的轻量互动作品。</p>
+        <p className="hero-subtitle">用自然语言与图片轻松创作可玩的小游戏，探索社区里的轻量互动作品。</p>
         <div className="hero-ctas">
           <button type="button" onClick={enterDiscover}>开始探索</button>
           <Link className="action glass-btn" to="/studio">进入创作</Link>
@@ -85,22 +74,8 @@ function Landing() {
       </div>
 
       <button type="button" className="scroll-cue" onClick={enterDiscover}>
-        向下滑动进入发现广场 <span aria-hidden="true">↓</span>
+        进入发现广场 <span aria-hidden="true">↓</span>
       </button>
-
-      {previewGames.length > 0 && (
-        <div className="hero-peek-row" aria-label="精选游戏预览">
-          {previewGames.map((game) => (
-            <Link key={game.id} className="hero-peek-card" to={`/play/${game.slug}`}>
-              <div className="hero-peek-cover" style={{ backgroundColor: game.themeColor }}>
-                <img src={game.coverUrl} alt="" loading="eager"
-                  onError={(event) => { event.currentTarget.hidden = true; }} />
-                <span className="hero-peek-label">{game.title}</span>
-              </div>
-            </Link>
-          ))}
-        </div>
-      )}
     </main>
   );
 }
@@ -412,9 +387,7 @@ function App() {
       <header className="site-header">
         <div className="site-nav-shell">
           <nav className="site-nav" aria-label="主导航">
-            <Link className="brand" to="/">
-              <span className="brand-mark" aria-hidden="true">✦</span> Museplay
-            </Link>
+            <Link className="brand" to="/">Museplay</Link>
             <div className="main-nav">
               <NavLink to="/discover" onClick={openDiscovery}>发现</NavLink>
               <NavLink to="/studio" end>创作</NavLink>
