@@ -6,7 +6,7 @@ import { previewTokenPattern } from '../../../packages/contracts/src/play.js';
 import { issuePreview, previewTokenHash, readPreviewKey, verifyPreview } from '../../../packages/platform/src/preview.js';
 import { protectMutation, requireUser } from './auth.js';
 import { RequestError } from './request-errors.js';
-import { matchesDraft } from './studio.js';
+import { emptyDraft, matchesDraft } from './studio.js';
 
 const versionIds = z.object({ gameId: z.uuid(), versionId: z.uuid() });
 const missing = () => new RequestError(404, 'VERSION_NOT_FOUND', '找不到可访问的游戏版本。');
@@ -79,8 +79,11 @@ export function registerGameMutations(api: FastifyInstance, database: Pool, web:
         SELECT id, slug, published_at, published_version_id, publication_revision FROM games WHERE id = $1 AND author_id = $2 FOR UPDATE
       `, [gameId, user.id]);
       if (!game) throw missing();
-      const { rows: [version] } = await connection.query<{ id: string; status: string; current_draft: boolean; mode: string | null }>(`
-        SELECT v.id, v.status, j.mode, ${matchesDraft} AS current_draft
+      const { rows: [version] } = await connection.query<{
+        id: string; status: string; current_draft: boolean; mode: string | null; empty_draft: boolean;
+      }>(`
+        SELECT v.id, v.status, j.mode, ${matchesDraft} AS current_draft,
+               (d.game_id IS NOT NULL AND btrim(d.prompt) = '' AND d.asset_id IS NULL) AS empty_draft
           FROM game_versions v
           LEFT JOIN generation_jobs j ON j.id = v.source_job_id
           LEFT JOIN game_drafts d ON d.game_id = v.game_id
@@ -96,8 +99,11 @@ export function registerGameMutations(api: FastifyInstance, database: Pool, web:
             (expected === undefined && publicationRevision !== 0)) {
           throw new RequestError(409, 'PUBLICATION_CONFLICT', '线上版本已更新，请刷新版本历史。');
         }
-        if (!publishedAt && version.mode === 'create' && !version.current_draft) {
-          throw new RequestError(409, 'STALE_DRAFT_VERSION', '作品基于旧草稿。请用当前草稿重新生成后发布。');
+        if (!publishedAt) {
+          if (version.empty_draft) throw emptyDraft();
+          if (version.mode === 'create' && !version.current_draft) {
+            throw new RequestError(409, 'STALE_DRAFT_VERSION', '作品基于旧草稿。请用当前草稿重新生成后发布。');
+          }
         }
         const { rowCount } = await connection.query(`
           SELECT 1 FROM preview_grants p JOIN sessions s ON s.token_hash = p.session_hash

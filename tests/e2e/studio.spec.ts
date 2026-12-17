@@ -6,6 +6,50 @@ function account() {
   return { email: randomUUID() + '@example.test', password: randomUUID(), displayName: '作品作者' };
 }
 
+test('reject blank drafts, show private draft images, and delete a draft from its card', async ({ page, request }) => {
+  const owner = account();
+  expect((await page.request.post('/api/auth/register', { data: owner })).status()).toBe(201);
+  expect((await request.post('/api/auth/register', { data: account() })).status()).toBe(201);
+  await page.goto('/studio');
+  await page.getByLabel('游戏创意').fill('   ');
+  for (const action of ['保存草稿', '提交创意']) {
+    await page.getByRole('button', { name: action }).click();
+    await expect(page.getByRole('alert')).toHaveText('请填写游戏创意或上传一张图片。');
+  }
+  const blank = await page.request.post('/api/studio/drafts', { data: { prompt: ' \t　' } });
+  expect(blank.status()).toBe(400);
+  expect(await blank.json()).toMatchObject({ code: 'EMPTY_DRAFT' });
+
+  await page.getByLabel('附图').setInputFiles('db/seeds/star-catcher/cover.png');
+  await page.getByRole('button', { name: '保存草稿' }).click();
+  await expect(page).toHaveURL(/\/studio\/drafts\/[a-f0-9-]{36}$/);
+  const api = '/api' + new URL(page.url()).pathname;
+  const draft = draftResponse.parse(await (await page.request.get(api)).json());
+  expect(draft).toMatchObject({ prompt: '', assetId: expect.any(String) });
+
+  await page.getByLabel('移除已保存的附图').check();
+  await page.getByRole('button', { name: '保存草稿' }).click();
+  await expect(page.getByRole('alert')).toHaveText('请填写游戏创意或上传一张图片。');
+  const blankUpdate = await page.request.patch(api, { data: { prompt: '', assetId: null, revision: draft.revision } });
+  expect(blankUpdate.status()).toBe(400);
+  expect(await blankUpdate.json()).toMatchObject({ code: 'EMPTY_DRAFT' });
+  expect((await request.delete(api)).status()).toBe(404);
+  expect((await request.get('/api/assets/' + draft.assetId)).status()).toBe(404);
+
+  await page.getByRole('link', { name: '作品管理' }).click();
+  const card = page.getByRole('listitem').filter({ has: page.getByRole('heading', { name: '未命名草稿' }) });
+  const image = card.getByRole('img', { name: '草稿附图' });
+  await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0);
+  await expect(card.getByRole('link', { name: '继续编辑' })).toBeVisible();
+  const deleted = page.waitForResponse((response) => response.request().method() === 'DELETE' && response.url().endsWith(api));
+  await card.getByRole('button', { name: '删除' }).click();
+  expect((await deleted).status()).toBe(204);
+  expect((await page.request.get(api)).status()).toBe(404);
+  await expect(page.getByText('还没有保存的草稿。')).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('还没有保存的草稿。')).toBeVisible();
+});
+
 test('save a draft, resume it after reload, resolve a conflict and queue the saved revision', async ({ page, playwright, baseURL }) => {
   const other = await playwright.request.newContext({ baseURL });
   try {

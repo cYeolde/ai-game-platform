@@ -7,6 +7,12 @@ import { ApiError, displayError, requestApi } from './http.js';
 
 type WorkPage = ReturnType<typeof workPage.parse>;
 
+function WorkCoverImage({ assetId, title }: { assetId: string; title: string }) {
+  const [failed, setFailed] = useState(false);
+  return failed ? <span className="work-cover-label">{title}</span>
+    : <img src={'/api/assets/' + assetId} alt="草稿附图" loading="lazy" onError={() => setFailed(true)} />;
+}
+
 export function DraftRoute({ onSessionExpired }: { onSessionExpired: () => void }) {
   const { gameId = '' } = useParams();
   return <DraftEditor key={gameId} gameId={gameId} onSessionExpired={onSessionExpired} />;
@@ -52,6 +58,7 @@ function Works({ tab, onSessionExpired }: { tab: 'drafts' | 'published'; onSessi
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
+  const [deletions, setDeletions] = useState<Record<string, { pending: boolean; error?: string }>>({});
 
   useEffect(() => {
     const controller = new AbortController();
@@ -73,6 +80,28 @@ function Works({ tab, onSessionExpired }: { tab: 'drafts' | 'published'; onSessi
   }, [tab, cursor, attempt, onSessionExpired]);
 
   const statuses = { pending: '等待生成', running: '生成中', succeeded: '可预览', failed: '生成失败' };
+
+  async function deleteDraft(gameId: string) {
+    setDeletions((current) => ({ ...current, [gameId]: { pending: true } }));
+    try {
+      await requestApi('/api/studio/drafts/' + gameId, { method: 'DELETE' });
+    } catch (failure) {
+      if (failure instanceof ApiError && failure.status === 401) {
+        onSessionExpired();
+        return;
+      }
+      if (!(failure instanceof ApiError && failure.code === 'DRAFT_NOT_FOUND')) {
+        setDeletions((current) => ({ ...current, [gameId]: { pending: false, error: displayError(failure) } }));
+        return;
+      }
+    }
+    setPage((current) => current && { ...current, items: current.items.filter((work) => work.gameId !== gameId) });
+    setDeletions((current) => {
+      const next = { ...current };
+      delete next[gameId];
+      return next;
+    });
+  }
 
   function statusInfo(work: WorkPage['items'][number]) {
     if (tab === 'published') return { label: '已发布', dot: 'live' };
@@ -96,12 +125,14 @@ function Works({ tab, onSessionExpired }: { tab: 'drafts' | 'published'; onSessi
     {page?.items.length ? <ul className="work-grid">
       {page.items.map((work) => {
         const badge = statusInfo(work);
+        const deletion = deletions[work.gameId];
         return <li key={work.gameId} className="work-card">
           <div className="work-cover">
             <span className="work-status-badge">
               <span className={`work-dot ${badge.dot}`} />{badge.label}
             </span>
-            <span className="work-cover-label">{work.title}</span>
+            {work.assetId ? <WorkCoverImage key={work.assetId} assetId={work.assetId} title={work.title} />
+              : <span className="work-cover-label">{work.title}</span>}
           </div>
           <div className="work-card-body">
             <div>
@@ -117,7 +148,10 @@ function Works({ tab, onSessionExpired }: { tab: 'drafts' | 'published'; onSessi
                 {tab === 'published' ? '查看作品' : '继续编辑'}
               </Link>
               {tab === 'published' && <Link className="action" to={'/studio/drafts/' + work.gameId}>继续迭代</Link>}
+              {tab === 'drafts' && <button type="button" className="secondary work-delete" disabled={deletion?.pending}
+                onClick={() => void deleteDraft(work.gameId)}>{deletion?.pending ? '删除中…' : '删除'}</button>}
             </div>
+            {deletion?.error && <p className="form-error" role="alert">{deletion.error}</p>}
           </div>
         </li>;
       })}

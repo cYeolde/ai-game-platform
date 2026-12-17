@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Pool, PoolClient } from 'pg';
 import { z } from 'zod';
 import { gameIdSchema } from '../../../packages/contracts/src/play.js';
-import { draftInput, draftUpdate, worksTab } from '../../../packages/contracts/src/studio.js';
+import { draftInput, draftUpdate, emptyDraftMessage, worksTab } from '../../../packages/contracts/src/studio.js';
 import type { Draft } from '../../../packages/contracts/src/studio.js';
 import { protectMutation, requireUser } from './auth.js';
 import { invalidPage, pageQuery, pageRows, readCursor } from './pagination.js';
@@ -14,6 +14,7 @@ const worksQuery = pageQuery.extend({ tab: worksTab.default('drafts') });
 export const draftMissing = () => new RequestError(404, 'DRAFT_NOT_FOUND', '找不到这个草稿。');
 export const draftConflict = () => new RequestError(409, 'DRAFT_CONFLICT', '草稿已有更新，请读取最新修订。');
 export const assetMissing = () => new RequestError(404, 'ASSET_NOT_FOUND', '找不到可使用的素材。');
+export const emptyDraft = () => new RequestError(400, 'EMPTY_DRAFT', emptyDraftMessage);
 export const matchesDraft = `(d.game_id IS NULL OR COALESCE(j.draft_revision = d.revision,
   d.revision = 1 AND j.prompt = d.prompt AND j.asset_id IS NOT DISTINCT FROM d.asset_id, false))`;
 
@@ -22,6 +23,7 @@ export async function lockDraftGame(connection: PoolClient, gameId: string, user
     SELECT published_version_id FROM games WHERE id = $1 AND author_id = $2 FOR NO KEY UPDATE
   `, [gameId, userId]);
   if (!game) throw draftMissing();
+  return game;
 }
 
 type DraftRow = { prompt: string; asset_id: string | null; revision: number; updated_at: Date };
@@ -37,6 +39,7 @@ export function registerStudio(api: FastifyInstance, database: Pool, web: string
     if (!input.success) throw new RequestError(400, 'INVALID_DRAFT', '草稿格式无效。');
     const gameId = randomUUID();
     const { prompt, assetId } = input.data;
+    if (!prompt && !assetId) throw emptyDraft();
     const { rows: [row] } = await database.query<{ updated_at: Date }>(`
       WITH work AS (
         INSERT INTO games (id, author_id, slug)
@@ -90,6 +93,7 @@ export function registerStudio(api: FastifyInstance, database: Pool, web: string
     if (!input.success) throw new RequestError(400, 'INVALID_DRAFT', '草稿格式无效。');
     const { gameId } = params.data;
     const { prompt, assetId, revision } = input.data;
+    if (!prompt && !assetId) throw emptyDraft();
     const connection = await database.connect();
     let failed = false;
     try {
@@ -121,6 +125,59 @@ export function registerStudio(api: FastifyInstance, database: Pool, web: string
     }
   });
 
+  api.delete('/api/studio/drafts/:gameId', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    protectMutation(request, web);
+    const user = await requireUser(database, request);
+    const params = draftParams.safeParse(request.params);
+    if (!params.success) throw draftMissing();
+    const { gameId } = params.data;
+    const connection = await database.connect();
+    let failed = false;
+    try {
+      await connection.query('BEGIN');
+      const game = await lockDraftGame(connection, gameId, user.id);
+      if (game.published_version_id) {
+        throw new RequestError(409, 'ALREADY_PUBLISHED', '已发布的作品无法从草稿箱删除。');
+      }
+      const { rowCount: derivatives } = await connection.query(`
+        SELECT 1 FROM game_versions v
+         WHERE v.game_id = $1 AND (
+           EXISTS (SELECT 1 FROM generation_jobs j WHERE j.base_version_id = v.id AND j.game_id <> $1)
+           OR EXISTS (SELECT 1 FROM game_versions child WHERE child.parent_version_id = v.id AND child.game_id <> $1)
+         )
+         LIMIT 1
+      `, [gameId]);
+      if (derivatives) {
+        throw new RequestError(409, 'DRAFT_HAS_DERIVATIVES', '其他作品引用了此草稿的版本，无法删除。');
+      }
+      // Lock jobs before removing upload attempts so workers cannot register new ones during deletion.
+      await connection.query('SELECT id FROM generation_jobs WHERE game_id = $1 ORDER BY id FOR UPDATE', [gameId]);
+      // Jobs and their generated versions reference each other. Delete both in a single statement.
+      await connection.query(`
+        WITH removed_attempts AS (
+          DELETE FROM generation_package_attempts WHERE job_id IN (SELECT id FROM generation_jobs WHERE game_id = $1)
+        ), removed_plays AS (
+          DELETE FROM play_events WHERE game_id = $1
+        ), removed_draft AS (
+          DELETE FROM game_drafts WHERE game_id = $1
+        ), removed_jobs AS (
+          DELETE FROM generation_jobs WHERE game_id = $1
+        ), removed_versions AS (
+          DELETE FROM game_versions WHERE game_id = $1
+        )
+        DELETE FROM games WHERE id = $1
+      `, [gameId]);
+      await connection.query('COMMIT');
+      return reply.code(204).send();
+    } catch (error) {
+      await connection.query('ROLLBACK').catch(() => { failed = true; });
+      throw error;
+    } finally {
+      connection.release(failed);
+    }
+  });
+
   api.get('/api/studio/works', async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
     const user = await requireUser(database, request);
@@ -132,8 +189,10 @@ export function registerStudio(api: FastifyInstance, database: Pool, web: string
     const timestamp = published ? 'g.published_at' : 'COALESCE(d.updated_at, g.publication_updated_at, j.created_at)';
     const { rows } = await database.query<{
       id: string; slug: string; title: string; updated_at: Date; cursor_at: string; latest_job: Draft['latestJob'];
+      asset_id: string | null;
     }>(`
       SELECT g.id, g.slug, COALESCE(p.title, NULLIF(split_part(d.prompt, E'\\n', 1), ''), '未命名草稿') AS title,
+             CASE WHEN g.published_version_id IS NULL THEN d.asset_id END AS asset_id,
              ${timestamp} AS updated_at,
              to_char(${timestamp} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_at,
              ${jobSummary}
@@ -151,6 +210,6 @@ export function registerStudio(api: FastifyInstance, database: Pool, web: string
     `, [user.id, cursor?.at ?? null, cursor?.id ?? null, limit + 1]);
     const page = pageRows(rows, limit);
     return { items: page.items.map((row) => ({ gameId: row.id, slug: row.slug, title: row.title.slice(0, 100),
-      updatedAt: row.updated_at.toISOString(), latestJob: row.latest_job })), nextCursor: page.nextCursor };
+      updatedAt: row.updated_at.toISOString(), latestJob: row.latest_job, assetId: row.asset_id })), nextCursor: page.nextCursor };
   });
 }

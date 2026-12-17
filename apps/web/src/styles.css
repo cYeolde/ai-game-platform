@@ -1895,6 +1895,7 @@ button.upload-clear-btn:not(:disabled):hover {
 }
 .work-card-footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -1905,6 +1906,7 @@ button.upload-clear-btn:not(:disabled):hover {
   padding: 4px 12px;
   font-size: 12px;
 }
+.work-card-footer .work-delete { color: #a52330; }
 .bookmark-link-wrap {
   display: block;
   text-decoration: none;

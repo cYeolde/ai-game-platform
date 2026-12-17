@@ -17,7 +17,7 @@ function mc(...args) {
 function provision() {
   const identities = [
     { env: 'RUNTIME', policy: 'game-runtime-read', prefix: 'games', actions: ['s3:GetObject'], list: true },
-    { env: 'UPLOAD', policy: 'game-asset-upload', prefix: 'uploads', actions: ['s3:PutObject', 's3:DeleteObject'], list: false },
+    { env: 'UPLOAD', policy: 'game-asset-upload', prefix: 'uploads', actions: ['s3:PutObject', 's3:GetObject', 's3:DeleteObject'], list: false },
     {
       env: 'WORKER', policy: 'game-asset-read', prefix: 'uploads', actions: ['s3:GetObject'], list: true,
       versions: true,

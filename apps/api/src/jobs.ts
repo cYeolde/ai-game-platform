@@ -6,7 +6,7 @@ import { jobErrorMessage, jobInput, versionJobInput } from '../../../packages/co
 import type { GenerationJob } from '../../../packages/contracts/src/create.js';
 import { draftReference } from '../../../packages/contracts/src/studio.js';
 import { protectMutation, requireUser } from './auth.js';
-import { assetMissing, draftConflict, draftMissing, lockDraftGame, matchesDraft } from './studio.js';
+import { assetMissing, draftConflict, draftMissing, emptyDraft, lockDraftGame, matchesDraft } from './studio.js';
 import { assertGameIdle, assertQuota, submitVersionJob } from './version-jobs.js';
 import { RequestError } from './request-errors.js';
 
@@ -81,6 +81,7 @@ export function registerJobs(api: FastifyInstance, database: Pool, webOrigin: st
         );
         if (!draft) throw draftMissing();
         if (draft.revision !== reference.revision) throw draftConflict();
+        if (!draft.prompt && !draft.asset_id) throw emptyDraft();
         if (!draft.prompt) throw new RequestError(400, 'INVALID_JOB', '请先填写并保存游戏创意。');
         await connection.query(`
           INSERT INTO generation_jobs (id, user_id, game_id, prompt, asset_id, submission_id, draft_revision)

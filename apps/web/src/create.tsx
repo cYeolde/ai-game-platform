@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { assetResponse, imageMediaTypes, jobAccepted, jobInput, jobResponse, maxImageBytes, previewResponse, publishResponse } from '../../../packages/contracts/src/create.js';
+import { assetResponse, imageMediaTypes, jobAccepted, jobResponse, maxImageBytes, previewResponse, publishResponse } from '../../../packages/contracts/src/create.js';
 import type { GenerationJob } from '../../../packages/contracts/src/create.js';
-import { draftInput, draftResponse, savedDraft } from '../../../packages/contracts/src/studio.js';
+import { draftInput, draftResponse, emptyDraftMessage, savedDraft } from '../../../packages/contracts/src/studio.js';
 import type { Draft } from '../../../packages/contracts/src/studio.js';
 import { IterationComposer, StudioHistory, useHistory } from './studio-history.js';
 import { GameFrame, loadManifest } from './game-frame.js';
@@ -225,6 +225,8 @@ export function Create({ onSessionExpired, initialDraft }: { onSessionExpired: (
     }
   }
   const submission = useRef<{ id: string; assetId?: string } | null>(null);
+  const savedAssetId = removeAsset ? null : draft?.assetId ?? null;
+  const hasContent = !!(prompt.trim() || pendingImage || savedAssetId);
   const dirty = !!draft && (draft.prompt !== prompt.trim() || pendingImage || removeAsset);
 
   useEffect(() => () => {
@@ -279,8 +281,11 @@ export function Create({ onSessionExpired, initialDraft }: { onSessionExpired: (
     setSaved(false);
     setSubmitting(true);
     try {
-      const parsed = (saving ? draftInput : jobInput).safeParse({ prompt });
-      if (!parsed.success) throw new ApiError(400, '请输入 1–4000 个字符的有效游戏创意。');
+      if (!hasContent) throw new ApiError(400, emptyDraftMessage);
+      const parsed = draftInput.safeParse({ prompt });
+      if (!parsed.success || (!saving && !parsed.data.prompt)) {
+        throw new ApiError(400, '请输入 1–4000 个字符的有效游戏创意。');
+      }
       if (!saving && (dirty || saveConflict)) throw new ApiError(409, '请先保存当前修改。');
       const attempt = submission.current ??= { id: crypto.randomUUID() };
       if (!attempt.assetId && image instanceof File && image.name) {
@@ -290,7 +295,7 @@ export function Create({ onSessionExpired, initialDraft }: { onSessionExpired: (
         attempt.assetId = assetResponse.parse(await requestApi('/api/assets', { method: 'POST', body })).assetId;
       }
       if (saving) {
-        const content = { prompt: parsed.data.prompt, assetId: attempt.assetId ?? (removeAsset ? null : draft?.assetId ?? null) };
+        const content = { prompt: parsed.data.prompt, assetId: attempt.assetId ?? savedAssetId };
         if (!draft) {
           const created = draftResponse.parse(await requestApi('/api/studio/drafts', jsonPost(content)));
           navigate('/studio/drafts/' + created.gameId);
@@ -379,7 +384,7 @@ export function Create({ onSessionExpired, initialDraft }: { onSessionExpired: (
                 读取最新修订，保留编辑
               </button>}
               <div className="form-actions">
-                <button disabled={submitting || dirty || saveConflict}>{submitting ? '处理中…' : '提交创意'}</button>
+                <button disabled={submitting || (dirty && hasContent) || saveConflict}>{submitting ? '处理中…' : '提交创意'}</button>
                 <button className="secondary" value="save" disabled={submitting || saveConflict}>保存草稿</button>
               </div>
               {dirty && !saveConflict && <small>保存修改后可以生成游戏。</small>}

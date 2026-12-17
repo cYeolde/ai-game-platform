@@ -235,7 +235,7 @@ Node.js 22+ 下，将 `OPENAI_API_KEY`、`OPENAI_BASE_URL` 和 `OPENAI_MODEL` �
 | `/studio` | 创作者中心。按 `job.status`、`job.step` 与 `job.events` 展示五个节点，覆盖创意规划、编写、校验与修复、打包上传、试玩就绪。各阶段显示实际记录的步骤耗时。顶部在排队和运行时每秒更新，终态锁定服务端任务总耗时。失败日志按同一领取内的阶段开始和结束计时。修复徽章取自任务事件，技术日志可展开。旧 `/create?job=…` 继续受会话保护并可恢复任务 | 一 |
 | `/login`、`/register` | 共用 Liquid Glass 认证布局，登录后返回允许的站内页面。Google 和 GitHub 入口提供接入说明 | 一 |
 | `/studio/drafts/:gameId` | 恢复本人草稿及关联任务，生成、预览并主动发布 | 二 |
-| `/studio/works` | 草稿与已发布作品列表，提供继续编辑或打开公开作品 | 二 |
+| `/studio/works` | 草稿与已发布作品列表，展示草稿附图，提供继续编辑、删除草稿或打开公开作品 | 二 |
 | `/me/bookmarks` | 收藏游戏列表，仅展示当前公开可玩的作品 | 三 |
 
 ### 数据与接口
@@ -248,16 +248,18 @@ Node.js 22+ 下，将 `OPENAI_API_KEY`、`OPENAI_BASE_URL` 和 `OPENAI_MODEL` �
 
 | 接口 | 行为 |
 | --- | --- |
-| `POST /api/studio/drafts` | 同一事务创建作品与草稿，返回 `gameId` 和 `revision` |
+| `POST /api/studio/drafts` | 同一事务创建作品与草稿，返回 `gameId` 和 `revision`。创建和保存至少需要一段非空创意或一张本人图片 |
 | `GET`、`PATCH /api/studio/drafts/:gameId` | 读取或保存本人草稿，保存需提交 `revision`。冲突返回 `409`，页面保留未保存的编辑 |
-| `GET /api/studio/works?tab=&cursor=` | 分页读取本人草稿或已发布作品及最近任务状态 |
+| `DELETE /api/studio/drafts/:gameId` | 在同一事务删除本人未公开的作品、草稿及关联任务和版本，成功返回 `204`。仍公开或被其他作品引用时返回 `409` |
+| `GET /api/studio/works?tab=&cursor=` | 分页读取本人草稿或已发布作品及最近任务状态，草稿包含附图 ID |
+| `GET /api/assets/:assetId` | 按当前会话校验素材归属，从私有桶读取附图并禁止缓存 |
 | `POST /api/jobs`、`GET /api/jobs/:id` | 增加按草稿修订提交的入口，保留原请求与任务查询。继续执行任务配额、幂等和所有权检查 |
 | `GET /api/discover?cursor=&limit=` | 返回 `{ items, nextCursor }`，按发布时间和作品 ID 稳定分页。沿用现有已发布版本查询条件，保留现有游戏列表和详情 API |
 | `GET /api/me/game-interactions?gameIds=…` | 批量返回当前会话的互动状态，私有响应禁止缓存 |
 | `PUT`、`DELETE /api/games/:gameId/like` 和 `/bookmark` | 幂等地设置或取消互动，验证会话、请求来源和作品公开状态 |
 | `GET /api/me/bookmarks?cursor=` | 分页返回个人收藏，过滤已撤下作品 |
 
-草稿生成结果发布时校验提交修订与当前草稿一致。旧修订任务仍可回看。首轮沿用现有首次发布规则、作者会话确认、Sandbox 和 Runtime 安全检查。数据库迁移采用版本化 SQL。
+生成游戏需要文字创意。首次发布时检查草稿内容，并校验生成结果的提交修订与当前草稿一致。旧修订任务仍可回看。首轮沿用现有首次发布规则、作者会话确认、Sandbox 和 Runtime 安全检查。数据库迁移采用版本化 SQL。
 
 ### 实施顺序与验收
 
@@ -270,6 +272,8 @@ Node.js 22+ 下，将 `OPENAI_API_KEY`、`OPENAI_BASE_URL` 和 `OPENAI_MODEL` �
 每阶段执行 `AGENTS.md` 中的 npm、Compose、Playwright 和 Git 检查，保存实际验证结果。
 
 各阶段实测记录见[产品迭代验收](evidence/ui-refresh/README.md)。
+
+**草稿管理补充验收。** 2026-12-18 通过 `npm ci`、Lint、类型检查、39 项单元测试及生产构建。隔离 Compose 使用显式 Responses 测试替身，26 项 Playwright 用例串行通过，覆盖草稿、创作、首发、版本迭代和访客游玩。浏览器验证了空内容提示、仅图片保存、附图渲染、跨账号访问拒绝和一键删除后刷新。隔离 PostgreSQL 直查确认带生成结果的草稿删除后，作品、草稿、任务、版本、打包尝试、检查点和 Agent 事件对应行数全部归零。历史空草稿的首次发布请求返回 `400 EMPTY_DRAFT`。默认 Compose 重建后已核对网页资源、API 健康状态和公开列表，保留原数据库及 MinIO 卷。
 
 ## 9. 多轮版本迭代
 

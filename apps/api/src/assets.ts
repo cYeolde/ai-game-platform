@@ -1,13 +1,16 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { DeleteObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
+import { addAbortSignal, Readable } from 'node:stream';
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import multipart from '@fastify/multipart';
 import sharp from 'sharp';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { imageMediaTypes, maxImageBytes, maxImageSide } from '../../../packages/contracts/src/create.js';
+import { gameIdSchema } from '../../../packages/contracts/src/play.js';
 import type { connectStorage } from '../../../packages/platform/src/config.js';
 import { protectMutation, requireUser } from './auth.js';
 import { RequestError } from './request-errors.js';
+import { assetMissing } from './studio.js';
 
 const formats = { 'image/png': 'png', 'image/jpeg': 'jpeg', 'image/webp': 'webp' } as const;
 
@@ -15,6 +18,33 @@ export async function registerAssets(
   api: FastifyInstance, database: Pool, storage: ReturnType<typeof connectStorage>, webOrigin: string,
 ) {
   await api.register(multipart, { limits: { files: 1, fields: 0, parts: 2, fileSize: maxImageBytes + 1 } });
+
+  api.get<{ Params: { assetId: string } }>('/api/assets/:assetId', async (request, reply) => {
+    reply.headers({ 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' });
+    const user = await requireUser(database, request);
+    const assetId = gameIdSchema.safeParse(request.params.assetId);
+    if (!assetId.success) throw assetMissing();
+    const { rows: [asset] } = await database.query<{ object_key: string; media_type: string; byte_size: number }>(`
+      SELECT object_key, media_type, byte_size FROM assets WHERE id = $1 AND user_id = $2
+    `, [assetId.data, user.id]);
+    if (!asset) throw assetMissing();
+
+    const signal = AbortSignal.timeout(8_000);
+    try {
+      const { Body, ContentLength } = await storage.client.send(
+        new GetObjectCommand({ Bucket: storage.bucket, Key: asset.object_key }), { abortSignal: signal },
+      );
+      if (!(Body instanceof Readable)) throw new Error('Asset response is missing a stream');
+      if (ContentLength !== asset.byte_size || ContentLength > maxImageBytes) {
+        Body.destroy();
+        throw new Error('Asset size differs from the upload record');
+      }
+      return reply.type(asset.media_type).header('Content-Length', ContentLength).send(addAbortSignal(signal, Body));
+    } catch {
+      request.log.warn({ assetId: assetId.data }, 'Draft image could not be read');
+      throw new RequestError(503, 'ASSET_READ_FAILED', '暂时无法读取图片。');
+    }
+  });
 
   api.post('/api/assets', async (request, reply) => {
     protectMutation(request, webOrigin);

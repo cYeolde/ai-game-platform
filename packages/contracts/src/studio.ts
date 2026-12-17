@@ -3,6 +3,8 @@ import { designSchema, generationMode } from './generation.js';
 
 import { gameIdSchema, slugSchema } from './play.js';
 
+export const emptyDraftMessage = '请填写游戏创意或上传一张图片。';
+
 export const draftRevision = z.int().min(1).max(2_147_483_647);
 export const draftInput = z.strictObject({
   prompt: z.string().trim().max(4000).refine((text) => !text.includes('\0') && !/[\uD800-\uDFFF]/u.test(text)),
@@ -29,6 +31,7 @@ export const worksTab = z.enum(['drafts', 'published']);
 export const workPage = z.strictObject({
   items: z.array(z.strictObject({
     gameId: gameIdSchema, slug: slugSchema, title: z.string(), updatedAt: z.iso.datetime(), latestJob: jobSummary.nullable(),
+    assetId: z.uuid().nullable(),
   })),
   nextCursor: z.string().nullable(),
 });
