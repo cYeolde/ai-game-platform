@@ -78,9 +78,7 @@ async function seedSample(connection: PoolClient, folder: string) {
   }
 
   const files = await Promise.all(paths.map(async (path) => {
-    const filename = path === 'runtime-shell.js' && !sample.archive
-      ? resolve('dist/packages/runtime-shell/src/runtime-shell.js')
-      : resolve(folder, path);
+    const filename = resolve(folder, path);
     const bytes = path === 'manifest.json' ? manifestBytes : await readFile(filename);
     if (sample.archive && createHash('sha256').update(bytes).digest('hex') !== sample.archive.hashes[path]) {
       throw new Error('Archived sample checksum mismatch: ' + prefix + path);
@@ -116,8 +114,9 @@ async function seedSample(connection: PoolClient, folder: string) {
   const oldVersions = sample.slug === 'star-catcher' ? previousSeedVersionIds : [];
   await connection.query(`
     UPDATE games
-       SET published_version_id = $2, published_at = COALESCE(published_at, $5::timestamptz, now())
-     WHERE id = $1 AND ($4 OR published_version_id = ANY($3::uuid[]))
+       SET published_version_id = $2, published_at = COALESCE(published_at, $5::timestamptz, now()),
+           publication_revision = publication_revision + 1, publication_updated_at = clock_timestamp()
+     WHERE id = $1 AND ($4 OR (publication_revision = 1 AND published_version_id = ANY($3::uuid[])))
        AND EXISTS (SELECT 1 FROM game_versions WHERE id = $2 AND game_id = $1 AND status = 'ready')
   `, [manifest.gameId, manifest.versionId, oldVersions, freshGame.rowCount === 1, sample.archive?.publishedAt]);
   await connection.query('COMMIT');

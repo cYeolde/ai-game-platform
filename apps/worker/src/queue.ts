@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
-import type { Diagnostic, GameDesign } from '../../../packages/contracts/src/generation.js';
+import type { AllowedPlan, AssetPolicy, Diagnostic, GameDesign, GenerationMode } from '../../../packages/contracts/src/generation.js';
 import { versionPrefix } from '../../../packages/contracts/src/play.js';
 import type { GameManifest } from '../../../packages/contracts/src/play.js';
 
-export type Claim = { id: string; user_id: string; game_id: string; prompt: string; asset_id: string | null; claim_id: string; attempts: number };
+export type Claim = { id: string; user_id: string; game_id: string; prompt: string; asset_id: string | null; claim_id: string; attempts: number;
+  mode: GenerationMode; instruction: string; base_version_id: string | null; asset_policy: AssetPolicy;
+};
 
 export async function claimJob(database: Pool, leaseMs: number, maxAttempts: number) {
   const { rows } = await database.query<Claim | { id: string; claim_id: null }>(`
@@ -35,7 +37,7 @@ export async function claimJob(database: Pool, leaseMs: number, maxAttempts: num
              ELSE 'Worker 已领取，开始检查任务输入。' END
       FROM updated
     )
-    SELECT id, user_id, game_id, prompt, asset_id, claim_id, attempts FROM updated
+    SELECT id, user_id, game_id, prompt, asset_id, claim_id, attempts, mode, instruction, base_version_id, asset_policy FROM updated
   `, [randomUUID(), leaseMs, maxAttempts]);
   const job = rows[0];
   return job?.claim_id ? job : null;
@@ -51,7 +53,7 @@ export async function renewLease(database: Pool, job: Claim, leaseMs: number) {
 
 export type Progress = {
   step: string; type: string; summary: string; durationMs: number | null; errorCode?: string; retryErrorCode?: string;
-  agent?: string; inputTokens?: number; outputTokens?: number;
+  agent?: string; inputTokens?: number; outputTokens?: number; modelName?: string; repairNumber?: number; diagnosticCodes?: string[];
 };
 
 export async function recordProgress(database: Pick<Pool, 'query'>, job: Claim, progress: Progress) {
@@ -66,15 +68,24 @@ export async function recordProgress(database: Pick<Pool, 'query'>, job: Claim, 
       WHERE id = $1 AND claim_id = $2 AND status = 'running' AND lease_expires_at > clock_timestamp()
       RETURNING id, attempts, step
     )
-    INSERT INTO agent_events (job_id, attempt, agent, step, event_type, summary, duration_ms, input_tokens, output_tokens)
-    SELECT id, attempts, $8, step, $4, $5, $6, $9, $10 FROM updated
+    INSERT INTO agent_events (job_id, attempt, agent, step, event_type, summary, duration_ms, input_tokens, output_tokens, model_name, repair_number, diagnostic_codes)
+    SELECT id, attempts, $8, step, $4, $5, $6, $9, $10, $12, $13, $14 FROM updated
   `, [job.id, job.claim_id, progress.step, progress.type, progress.summary, progress.durationMs, progress.errorCode ?? null,
-    progress.agent ?? 'Worker', progress.inputTokens ?? null, progress.outputTokens ?? null, progress.retryErrorCode ?? null]);
+    progress.agent ?? 'Worker', progress.inputTokens ?? null, progress.outputTokens ?? null, progress.retryErrorCode ?? null,
+    progress.modelName ?? null, progress.repairNumber ?? null, progress.diagnosticCodes ?? null]);
   return rowCount === 1;
 }
 
 export type Checkpoint = {
-  design: GameDesign;
+  design: GameDesign | null;
+  graph_version: number | null;
+  next_node: string | null;
+  guard_decision: 'rules_passed' | 'allow' | 'block' | null;
+  planning: AllowedPlan | null;
+  base_sha256: string | null;
+  change_summary: string | null;
+  smoke_sha256: string | null;
+  smoke_version: number | null;
   candidate: string | null;
   diagnostics: Diagnostic[] | null;
   validated_sha256: string | null;
@@ -142,6 +153,11 @@ export async function commitVersion(database: Pool, job: Claim, manifest: GameMa
   let discard = false;
   try {
     await connection.query('BEGIN');
+    await connection.query(`
+      SELECT g.id FROM games g
+       WHERE g.id = $1 OR g.id = (SELECT game_id FROM game_versions WHERE id = $2)
+       ORDER BY g.id FOR NO KEY UPDATE
+    `, [job.game_id, job.base_version_id ?? null]);
     if (!await lockClaim(connection, job)) {
       await connection.query('ROLLBACK');
       return false;
@@ -150,11 +166,12 @@ export async function commitVersion(database: Pool, job: Claim, manifest: GameMa
     const prefix = versionPrefix(job.game_id, versionId);
     const inserted = await connection.query(`
       INSERT INTO game_versions (
-        id, game_id, source, source_job_id, status, title, description, instructions, tags, cover_key, manifest_key, theme_color
+        id, game_id, source, source_job_id, status, title, description, instructions, tags, cover_key, manifest_key, theme_color, parent_version_id, design_json, change_summary, source_sha256
       )
-      SELECT $1, $2, 'generation', $3, 'ready', $4, $5, $6, $7, $8, $9, $10
+      SELECT $1, $2, 'generation', $3, 'ready', $4, $5, $6, $7, $8, $9, $10, j.base_version_id, c.design, c.change_summary, c.validated_sha256
         FROM generation_package_attempts p
         JOIN generation_checkpoints c ON c.job_id = p.job_id AND c.validated_sha256 IS NOT NULL
+        JOIN generation_jobs j ON j.id = p.job_id
         WHERE p.job_id = $3 AND p.version_id = $1 AND p.attempt = $11
     `, [versionId, job.game_id, job.id, design.title, design.description, design.instructions, design.tags,
       prefix + manifest.cover, prefix + 'manifest.json', design.themeColor, job.attempts]);
@@ -201,7 +218,7 @@ async function lockClaim(connection: Pick<Pool, 'query'>, job: Claim) {
   return rowCount === 1;
 }
 
-async function fencedTransaction(
+export async function fencedTransaction(
   database: Pool, job: Claim, event: Progress, write: (connection: Pick<Pool, 'query'>) => Promise<boolean>,
 ) {
   const connection = await database.connect();
@@ -218,4 +235,27 @@ async function fencedTransaction(
   } finally {
     connection.release(discard);
   }
+}
+
+export async function writeGraphCheckpoint(database: Pool, job: Claim, checkpoint: Checkpoint, event: Progress) {
+  return fencedTransaction(database, job, event, async (connection) => {
+    const result = await connection.query(`
+      INSERT INTO generation_checkpoints
+        (job_id, design, candidate, diagnostics, validated_sha256, validator_version,
+         repairs_reserved, candidate_revision, graph_version, next_node, guard_decision,
+         planning, base_sha256, change_summary, smoke_sha256, smoke_version)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+      ON CONFLICT (job_id) DO UPDATE SET
+        design = EXCLUDED.design, candidate = EXCLUDED.candidate, diagnostics = EXCLUDED.diagnostics,
+        validated_sha256 = EXCLUDED.validated_sha256, validator_version = EXCLUDED.validator_version,
+        repairs_reserved = EXCLUDED.repairs_reserved, candidate_revision = EXCLUDED.candidate_revision,
+        graph_version = EXCLUDED.graph_version, next_node = EXCLUDED.next_node, guard_decision = EXCLUDED.guard_decision,
+        planning = EXCLUDED.planning, base_sha256 = EXCLUDED.base_sha256, change_summary = EXCLUDED.change_summary,
+        smoke_sha256 = EXCLUDED.smoke_sha256, smoke_version = EXCLUDED.smoke_version
+    `, [job.id, checkpoint.design, checkpoint.candidate, checkpoint.diagnostics && JSON.stringify(checkpoint.diagnostics),
+      checkpoint.validated_sha256, checkpoint.validator_version, checkpoint.repairs_reserved, checkpoint.candidate_revision,
+      checkpoint.graph_version, checkpoint.next_node, checkpoint.guard_decision, checkpoint.planning, checkpoint.base_sha256,
+      checkpoint.change_summary, checkpoint.smoke_sha256, checkpoint.smoke_version]);
+    return result.rowCount === 1;
+  });
 }

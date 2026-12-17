@@ -12,7 +12,7 @@ export type Asset = {
 };
 
 export class RetryableStorageError extends Error {
-  constructor(readonly code: 'ASSET_READ_INTERRUPTED' | 'PACKAGE_UPLOAD_INTERRUPTED', readonly summary: string) {
+  constructor(readonly code: 'ASSET_READ_INTERRUPTED' | 'PACKAGE_UPLOAD_INTERRUPTED' | 'BASE_READ_INTERRUPTED', readonly summary: string) {
     super(summary);
   }
 }
@@ -76,4 +76,41 @@ export async function readAsset(database: Pool, storage: Storage, job: Claim, si
 
 function unavailable() {
   return new GenerationError('ASSET_UNAVAILABLE', '无法读取素材或素材校验失败。');
+}
+
+export async function readPackageObject(storage: Storage, key: string, mime: string, maxBytes: number, signal: AbortSignal) {
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(12_000)]);
+  try {
+    const object = await storage.client.send(new GetObjectCommand({ Bucket: storage.bucket, Key: key }), { abortSignal: deadline });
+    const body = object.Body;
+    if (!body || !('destroy' in body)) throw new Error('Base package stream missing');
+    const stop = () => body.destroy(new Error('Base object read cancelled'));
+    deadline.addEventListener('abort', stop, { once: true });
+    try {
+      const length = object.ContentLength;
+      if (object.ContentType !== mime || !length || length > maxBytes) throw invalidBase();
+      const chunks: Buffer[] = [];
+      let received = 0;
+      for await (const chunk of body) {
+        received += chunk.length;
+        if (received > length) throw invalidBase();
+        chunks.push(chunk);
+      }
+      if (received !== length) throw invalidBase();
+      return Buffer.concat(chunks, length);
+    } finally {
+      deadline.removeEventListener('abort', stop);
+      body.destroy();
+    }
+  } catch (error) {
+    signal.throwIfAborted();
+    if (error instanceof GenerationError) throw error;
+    if (missingObject(error)) throw invalidBase();
+    if (deniedObject(error)) throw new GenerationError('STORAGE_ACCESS_DENIED', 'Worker 无法读取基版。');
+    throw new RetryableStorageError('BASE_READ_INTERRUPTED', '基版读取中断，将在下次领取时重试。');
+  }
+}
+
+function invalidBase() {
+  return new GenerationError('BASE_VERSION_UNAVAILABLE', '基版文件已不可用或完整性检查失败。');
 }

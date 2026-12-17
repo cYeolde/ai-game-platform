@@ -4,125 +4,180 @@ import type { Pool } from 'pg';
 import { maxGameBytes } from '../../../packages/contracts/src/generation.js';
 import type { Diagnostic } from '../../../packages/contracts/src/generation.js';
 import { versionPrefix } from '../../../packages/contracts/src/play.js';
-import { beginUpload, commitVersion, readCheckpoint, recordProgress, reserveRepair, saveCandidate, savePlan } from './queue.js';
-import type { Claim, Progress } from './queue.js';
+import { beginUpload, commitVersion, readCheckpoint, recordProgress, writeGraphCheckpoint } from './queue.js';
+import type { Checkpoint, Claim, Progress } from './queue.js';
 import { GenerationError } from './responses.js';
-import type { Model, PlanningImage } from './responses.js';
+import type { BaseContext, Model, PlanningImage } from './responses.js';
 import { readAsset, RetryableStorageError, sha256 } from './storage.js';
 import type { Asset, Storage } from './storage.js';
 import { buildPackage, uploadPackage } from './package.js';
 import { validateGame, validatorVersion } from './validator.js';
+import { checkInstruction } from './safety-guard.js';
+import { invalidBase, readBaseVersion } from './base-version.js';
+import { runGraph } from './state-graph.js';
+import type { Node } from './state-graph.js';
 
 const checkpointLost = new Error('Worker claim is no longer current');
+const graphVersion = 1;
+type NodeId = 'guard' | 'input' | 'planner' | 'iterationPlanner' | 'coder' | 'patcher' | 'static' | 'repair' | 'package';
+type GraphState = {
+  checkpoint: Checkpoint;
+  base?: BaseContext;
+  asset: Asset | null;
+};
+
+const emptyCheckpoint: Checkpoint = {
+  design: null, candidate: null, diagnostics: null, validated_sha256: null, validator_version: null,
+  repairs_reserved: 0, candidate_revision: null, graph_version: graphVersion, next_node: 'guard',
+  guard_decision: null, planning: null, base_sha256: null, change_summary: null, smoke_sha256: null, smoke_version: null,
+};
 
 export async function generate(database: Pool, storage: Storage, model: Model, job: Claim, signal: AbortSignal) {
   let step = 'checking_input';
-  let agent = 'Worker';
-  let versionId: string | undefined;
+  let agent = 'SafetyGuard';
   const started = performance.now();
-
   function requireWrite(written: boolean) {
     if (!written) throw checkpointLost;
     signal.throwIfAborted();
   }
-
-  async function event(type: string, summary: string, durationMs: number | null = null) {
-    signal.throwIfAborted();
-    requireWrite(await recordProgress(database, job, { step, agent, type, summary, durationMs }));
+  async function progress(type: string, summary: string) {
+    requireWrite(await recordProgress(database, job, { step, agent, type, summary, durationMs: null }));
   }
-
-  try {
-    let checkpoint = await readCheckpoint(database, job);
-    const asset = await readAsset(database, storage, job, signal);
-    await event('completed', asset ? '已从对象存储读取图片并核对校验摘要。' : '已确认任务无需附图。',
-      Math.round(performance.now() - started));
-
-    if (!checkpoint) {
-      step = 'planning';
-      agent = 'Planner';
-      const planning = asset ? '正在结合创意与图片缩略图制定游戏规划。' : '正在根据创意制定游戏规划。';
-      if (model.testFixture) console.info('Using test Responses fixture', { jobId: job.id, attempt: job.attempts });
-      await event('started', model.testFixture ? '测试模型替身 · ' + planning : planning);
-      const image = asset ? await planningImage(asset) : null;
-      const result = await model.plan(job.prompt, image, signal);
-      signal.throwIfAborted();
-      requireWrite(await savePlan(database, job, result.value, {
-        step, agent, type: 'completed', durationMs: result.durationMs, ...result.usage,
-        summary: asset ? '已保存玩法、胜负条件和图像用途。' : '已保存玩法、操作和胜负条件。',
-      }));
-      checkpoint = await readCheckpoint(database, job);
-      if (!checkpoint) throw new Error('Plan checkpoint is missing');
+  async function persist(state: GraphState, next: NodeId | null, event: Omit<Progress, 'step'> & { step?: string }) {
+    state.checkpoint.next_node = next;
+    state.checkpoint.graph_version = graphVersion;
+    requireWrite(await writeGraphCheckpoint(database, job, state.checkpoint, { step, agent, ...event }));
+    return next;
+  }
+  async function plan(state: GraphState, iteration: boolean) {
+    step = 'planning';
+    agent = iteration ? 'IterationPlanner' : 'Planner';
+    await progress('started', (model.testFixture ? '测试模型替身 · ' : '') + '正在规划玩法并检查创意。');
+    const image = state.asset ? await planningImage(state.asset) : null;
+    const result = iteration && state.base
+      ? await model.iterate(job.instruction, image, state.base, signal)
+      : await model.plan(job.instruction, image, signal);
+    signal.throwIfAborted();
+    state.checkpoint.guard_decision = result.value.decision;
+    const usage = { durationMs: result.durationMs, ...result.usage };
+    if (result.value.decision === 'block') {
+      return persist(state, null, { type: 'failed', errorCode: 'CONTENT_BLOCKED',
+        diagnosticCodes: [result.value.reasonCode], summary: '创意被合规检查拦截。', ...usage });
     }
-
-    const { design } = checkpoint;
-    let { candidate, candidate_revision: revision, diagnostics, repairs_reserved: reserved } = checkpoint;
-    let validated = candidate !== null && diagnostics === null && checkpoint.validator_version === validatorVersion &&
-      checkpoint.validated_sha256 === sha256(candidate);
-
-    if (!validated && candidate !== null && diagnostics === null) {
-      step = 'validating';
-      agent = 'Validator';
-      diagnostics = validateSource(candidate, job.asset_id);
-      validated = !diagnostics.length;
-      requireWrite(await saveCandidate(database, job, {
-        source: candidate, revision: revision ?? reserved, diagnostics: validated ? null : diagnostics,
-        digest: validated ? sha256(candidate) : null, validatorVersion: validated ? validatorVersion : null,
-      }, validationEvent(diagnostics)));
-    }
-
-    while (!validated) {
-      signal.throwIfAborted();
-      let repair: Parameters<Model['code']>[2];
-      step = candidate === null ? 'coding' : 'repairing';
-      agent = 'Coder';
-      if (candidate === null) {
-        await event('started', '正在根据已保存的规划生成游戏脚本。');
-      } else {
-        if (reserved >= 2) {
-          step = 'validating';
-          agent = 'Validator';
-          throw revision === reserved
-            ? new GenerationError('VALIDATION_FAILED', '两次修复后，游戏脚本仍未通过校验。')
-            : new GenerationError('REPAIR_INTERRUPTED', '最后一次修复中断，无法确认结果。');
-        }
-        reserved += 1;
-        requireWrite(await reserveRepair(database, job, reserved, {
-          step, agent, type: 'started', durationMs: null, summary: '正在进行第 ' + reserved + ' 次代码修复。',
-        }));
-        repair = { source: candidate, diagnostics: diagnostics ?? [] };
+    const existing = state.checkpoint.design;
+    state.checkpoint.design = existing ?? result.value.design;
+    state.checkpoint.planning = { ...result.value, design: state.checkpoint.design };
+    const next = state.checkpoint.candidate !== null ? 'static' : iteration ? 'patcher' : 'coder';
+    return persist(state, next, { type: 'completed', summary: '已保存玩法、操作和胜负条件。', ...usage });
+  }
+  async function code(state: GraphState, repair: boolean) {
+    const checkpoint = state.checkpoint;
+    if (!checkpoint.design) throw new Error('Design checkpoint missing');
+    const patch = job.mode !== 'create';
+    step = repair ? 'repairing' : 'coding';
+    agent = patch ? 'Patcher' : 'Coder';
+    const revision = checkpoint.repairs_reserved;
+    const correction = repair && checkpoint.candidate !== null
+      ? { source: checkpoint.candidate, diagnostics: checkpoint.diagnostics ?? [] } : undefined;
+    const result = patch && state.base && checkpoint.planning
+      ? await model.patch(checkpoint.planning, state.base, signal, correction)
+      : await model.code(checkpoint.design, signal, correction);
+    signal.throwIfAborted();
+    const source = typeof result.value === 'string' ? result.value : result.value.source;
+    if (typeof result.value !== 'string') checkpoint.change_summary = result.value.changeSummary;
+    const originalInvalid = source.includes('\0') || /[\uD800-\uDFFF]/u.test(source) || Buffer.byteLength(source) > maxGameBytes;
+    checkpoint.candidate = repairableSource(source);
+    checkpoint.candidate_revision = revision;
+    checkpoint.diagnostics = originalInvalid ? validateSource(source, state.asset?.id ?? null) : null;
+    checkpoint.validated_sha256 = null;
+    checkpoint.validator_version = null;
+    checkpoint.smoke_sha256 = null;
+    checkpoint.smoke_version = null;
+    return persist(state, 'static', {
+      type: 'completed', summary: '已收到完整候选脚本。', durationMs: result.durationMs, ...result.usage,
+    });
+  }
+  const graph = {
+    guard: { edges: ['input'], async run(state) {
+      const reason = checkInstruction(job.instruction);
+      state.checkpoint.guard_decision = reason ? 'block' : 'rules_passed';
+      return persist(state, reason ? null : 'input', reason
+        ? { type: 'failed', errorCode: 'CONTENT_BLOCKED', diagnosticCodes: [reason], summary: '创意被规则拦截。', durationMs: null }
+        : { type: 'completed', summary: '已完成前置规则检查。', durationMs: null });
+    } },
+    input: { edges: ['planner', 'iterationPlanner', 'coder', 'patcher', 'static', 'repair', 'package'], async run(state) {
+      const checkpoint = state.checkpoint;
+      step = 'checking_input';
+      agent = 'Worker';
+      if (job.mode !== 'create') {
+        const { base, asset, digest } = await readBaseVersion(database, storage, job, signal);
+        if (checkpoint.base_sha256 && checkpoint.base_sha256 !== digest) throw invalidBase();
+        checkpoint.base_sha256 = digest;
+        state.base = base;
+        state.asset = asset;
       }
-      const result = await model.code(design, signal, repair);
-      signal.throwIfAborted();
-      const coded: Progress = {
-        step, agent, type: 'completed', summary: '已收到完整候选脚本。',
-        durationMs: result.durationMs, ...result.usage,
-      };
+      if (job.asset_id) state.asset = await readAsset(database, storage, job, signal);
+      const next = checkpoint.guard_decision !== 'allow' || !checkpoint.design
+        ? job.mode === 'create' ? 'planner' : 'iterationPlanner'
+        : nextAfterInput(checkpoint, job);
+      return persist(state, next, { type: 'completed', durationMs: Math.round(performance.now() - started),
+        summary: state.asset ? '已从对象存储读取图片并核对校验摘要。' : '已确认任务无需附图。' });
+    } },
+    planner: { edges: ['coder', 'static'], run: (state) => plan(state, false) },
+    iterationPlanner: { edges: ['patcher', 'static'], run: (state) => plan(state, true) },
+    coder: { edges: ['static'], run: (state) => code(state, false) },
+    patcher: { edges: ['static'], run: (state) => code(state, false) },
+    static: { edges: ['repair', 'package'], async run(state) {
       step = 'validating';
       agent = 'Validator';
-      revision = reserved;
-      diagnostics = validateSource(result.value, job.asset_id);
-      validated = !diagnostics.length;
-      candidate = validated ? result.value : repairableSource(result.value);
-      requireWrite(await saveCandidate(database, job, {
-        source: candidate, revision, diagnostics: validated ? null : diagnostics,
-        digest: validated ? sha256(candidate) : null, validatorVersion: validated ? validatorVersion : null,
-      }, validationEvent(diagnostics), coded));
-    }
-
-    if (candidate === null) throw new Error('Validated source is missing');
-    step = 'packaging';
-    agent = 'Worker';
-    await event('started', '正在构建版本运行包。');
-    versionId = randomUUID();
-    const gamePackage = await buildPackage(job.game_id, versionId, design, candidate, asset);
-    signal.throwIfAborted();
-    step = 'uploading';
-    requireWrite(await beginUpload(database, job, versionId));
-    console.info('Worker uploading version', { jobId: job.id, attempt: job.attempts, objectPrefix: versionPrefix(job.game_id, versionId) });
-    await uploadPackage(storage, gamePackage, signal);
-    signal.throwIfAborted();
-    const committed = await commitVersion(database, job, gamePackage.manifest, design, Math.round(performance.now() - started));
-    if (committed) console.info('Worker committed version', { jobId: job.id, versionId, attempt: job.attempts });
+      const checkpoint = state.checkpoint;
+      if (checkpoint.candidate === null) throw new Error('Candidate checkpoint missing');
+      const diagnostics = checkpoint.diagnostics?.filter(({ code }) => ['INVALID_SOURCE_TEXT', 'SOURCE_TOO_LARGE'].includes(code));
+      const rejected = diagnostics?.length ? diagnostics : validateSource(checkpoint.candidate, state.asset?.id ?? null);
+      checkpoint.diagnostics = rejected.length ? rejected : null;
+      checkpoint.validated_sha256 = rejected.length ? null : sha256(checkpoint.candidate);
+      checkpoint.validator_version = rejected.length ? null : validatorVersion;
+      return persist(state, rejected.length ? 'repair' : 'package', validationEvent(rejected));
+    } },
+    repair: { edges: ['static'], async run(state) {
+      const checkpoint = state.checkpoint;
+      if (checkpoint.repairs_reserved >= 2) {
+        step = 'validating';
+        agent = 'Validator';
+        throw checkpoint.candidate_revision === checkpoint.repairs_reserved
+          ? new GenerationError('VALIDATION_FAILED', '两次修复后，游戏脚本仍未通过校验。')
+          : new GenerationError('REPAIR_INTERRUPTED', '最后一次修复中断，无法确认结果。');
+      }
+      step = 'repairing';
+      agent = job.mode === 'create' ? 'Coder' : 'Patcher';
+      const ordinal = ++checkpoint.repairs_reserved;
+      await persist(state, 'repair', { type: 'started', durationMs: null, repairNumber: ordinal,
+        summary: '正在进行第 ' + ordinal + ' 次代码修复。' });
+      return code(state, true);
+    } },
+    package: { edges: [], async run(state) {
+      const { design, candidate } = state.checkpoint;
+      if (!design || candidate === null) throw new Error('Validated source is missing');
+      step = 'packaging';
+      agent = 'Worker';
+      await progress('started', '正在构建版本运行包。');
+      const versionId = randomUUID();
+      const gamePackage = await buildPackage(job.game_id, versionId, design, candidate, state.asset);
+      signal.throwIfAborted();
+      step = 'uploading';
+      requireWrite(await beginUpload(database, job, versionId));
+      console.info('Worker uploading version', { jobId: job.id, attempt: job.attempts, objectPrefix: versionPrefix(job.game_id, versionId) });
+      await uploadPackage(storage, gamePackage, signal);
+      signal.throwIfAborted();
+      if (await commitVersion(database, job, gamePackage.manifest, design, Math.round(performance.now() - started))) {
+        console.info('Worker committed version', { jobId: job.id, versionId, attempt: job.attempts });
+      }
+      return null;
+    } },
+  } satisfies Record<NodeId, Node<GraphState, NodeId>>;
+  try {
+    const checkpoint = await readCheckpoint(database, job) ?? { ...emptyCheckpoint };
+    await runGraph<GraphState, NodeId>(graph, { checkpoint, asset: null }, checkpoint.guard_decision ? 'input' : 'guard', signal);
   } catch (error) {
     if (signal.aborted || error === checkpointLost) return;
     if (error instanceof RetryableStorageError) {
@@ -132,14 +187,20 @@ export async function generate(database: Pool, storage: Storage, model: Model, j
       });
     }
     if (error instanceof GenerationError) {
-      await recordProgress(database, job, {
-        step, agent, type: 'failed', summary: error.message, errorCode: error.code,
-        durationMs: Math.round(performance.now() - started),
-      });
+      await recordProgress(database, job, { step, agent, type: 'failed', summary: error.message, errorCode: error.code,
+        durationMs: error.modelResult?.durationMs ?? Math.round(performance.now() - started), ...error.modelResult?.usage });
       return;
     }
-    console.warn('Worker stage interrupted, lease will expire', { jobId: job.id, attempt: job.attempts, step, versionId });
+    console.warn('Worker stage interrupted, lease will expire', { jobId: job.id, attempt: job.attempts, step });
   }
+}
+
+function nextAfterInput(checkpoint: Checkpoint, job: Claim): NodeId {
+  if (checkpoint.candidate === null) return job.mode === 'create' ? 'coder' : 'patcher';
+  if (checkpoint.next_node === 'repair' && checkpoint.diagnostics?.length) return 'repair';
+  if (checkpoint.validated_sha256 === sha256(checkpoint.candidate) && checkpoint.validator_version === validatorVersion &&
+      checkpoint.diagnostics === null) return 'package';
+  return 'static';
 }
 
 function validationEvent(diagnostics: Diagnostic[]): Progress {

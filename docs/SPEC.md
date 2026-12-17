@@ -207,6 +207,18 @@ Node.js 22+ 下，将 `OPENAI_API_KEY`、`OPENAI_BASE_URL` 和 `OPENAI_MODEL` �
 | P4 · 验证与样例 | ☑ 空环境有三个可玩样例并标注 Create 来源<br>☑ 四类 Play 事件、错误恢复和安全隔离验收通过 | [测试输出、样例来源与事件记录](evidence/p4/README.md) |
 | P5 · 面试交付 | ☐ 复跑 README，11 项交付齐备<br>☐ 演示视频、Demo 与证据链接均可访问 | 最终验收结果与提交记录 |
 
+### 多轮版本迭代 Milestone
+
+按下表顺序执行。每步运行 `npm ci`、`npm run lint`、`npm run typecheck`、`npm test`、`npm run build`、Compose 配置/构建/健康检查和对应 Playwright 真实依赖用例。保存脱敏证据，验收通过后勾选并显式暂存、检查暂存内容和本地提交。自动化写入使用独立 Compose 项目和卷。必验场次配置缺失时报错。真实模型与显式 fixture 分别记录结果。
+
+| 步骤 | 交付与通过条件 | 实测 |
+| --- | --- | --- |
+| 1 · 迁移与状态图 | 空库及 `008 → 009` 升级和重复初始化通过。已有版本 ID、公开指针、归档来源及样例字节可读。三种模式按图路由，规划合规分支通过单测，旧领取无法落库，断点恢复保留修复预算。 | ☑ [实际结果](evidence/version-iteration/README.md) |
+| 2 · Runtime 与 Smoke | 隔离 Smoke 服务经 Unix socket 健康检查。`justPressed` 按帧生效。真实 AST 通过的固定坏候选被 Smoke 拒绝，修复候选重新通过两道校验，交替失败合计最多修复两次。三个旧样例仍可玩。 | ☐ 待验收 |
+| 3 · API 与 Studio | 登录创作、v1 发布、v2 及 v3 迭代、历史预览与回滚、另一用户访问拒绝、并发冲突、重复提交及重试幂等通过。验证草稿 v2 首发、Remix v1 首发和过时 `create` 草稿版本拒绝发布。访客通过原 slug 读取当前包，旧包宽限及撤销行为可验证。 | ☐ 待验收 |
+| 4 · 真实模型与故障注入 | 独立运行真实 Responses 的 Create、Iterate、预览、发布和访客游玩。另以明确标记的测试驱动给一份候选注入运行故障，证实真实模型收到 Smoke 诊断、修复后重新通过并可试玩。 | ☐ 待验收 |
+| 5 · 回归与默认站点 | 通过两条题面旅程及三个样例。将通过验收的版本部署至 `http://localhost:5173`，保留数据库和 MinIO 默认卷，访问默认入口核对线上版本与本阶段功能。 | ☐ 待验收 |
+
 ## 8. 产品迭代
 
 玩家从欢迎页进入发现广场或创作者中心。发现广场按页加载已发布作品，游玩后可继续探索，登录后可点赞和收藏。创作者在独立工作区提交创意、查看生成状态、试运行并发布，也可保存草稿后从作品管理继续创作。作品管理限本人作品。平台维护者沿用现有版本撤销机制。
@@ -258,3 +270,24 @@ Node.js 22+ 下，将 `OPENAI_API_KEY`、`OPENAI_BASE_URL` 和 `OPENAI_MODEL` �
 每阶段执行 `AGENTS.md` 中的 npm、Compose、Playwright 和 Git 检查，保存实际验证结果。
 
 各阶段实测记录见[产品迭代验收](evidence/ui-refresh/README.md)。
+
+## 9. 多轮版本迭代
+
+### 数据与发布
+
+- `game_versions` 保存连续版本序号、父版本、设计和变更摘要。按作品行锁分配序号，上传并逐文件回读成功后，与任务成功状态一并提交。迁移以 `(created_at, id)` 排序回填历史序号，从现有规划 checkpoint 回填可用设计，保留未知的历史规划为空。两个手工样例使用固定 Shell 字节，归档样例继续校验原包。
+- `generation_jobs` 保存 `create`、`iterate` 或 `remix` 模式，以及基版、需求与生效素材选择。Iterate 接受本人作品的 `ready` 基版，Remix 接受本人 `ready` 版本或其他作品当前公开的 `ready` 版本并创建新作品。跨作者上下文限公开元数据及公开包。每个作品同时接受一个活跃任务，沿用账号配额。重试创建关联原任务的新任务。
+- 发布以游戏行锁和 `publication_revision` 原子切换公开指针。首次发布的旧草稿修订校验只适用于 `create`。所有新指针目标要属于该作品、处于 `ready` 且已由当前作者会话预览确认。版本切换与回滚推进修订并保留 `published_at`，旧公开包继续享有 10 分钟读取宽限。相同目标请求可幂等重放。
+
+### 生成与运行
+
+- 保留 Node 22、TypeScript、Zod 4、Responses 适配器和 PostgreSQL 租约。自研 Typed StateGraph 使用声明式节点及条件边。节点工件、下一步和事件在 `claim_id` fencing 下持久化。老任务沿用已有工件和修复预算，当前静态和冒烟规则决定是否重跑校验。
+- SafetyGuard 先做轻量规则检查。模型合规判定合并在 Planner / IterationPlanner 的同一次调用中，分别用严格 Zod 判别联合体约束 `allow + design` 和 `block + reasonCode`。迭代允许分支增加 `preservedRules` 和 `changes`。明确拦截记录 `CONTENT_BLOCKED`。模型异常沿用对应错误码。
+- Create 走 Planner 与 Coder。Iterate 和 Remix 读取可信定位的实际基版代码及素材，再走 IterationPlanner 与 Patcher，输出完整候选和摘要。Acorn 静态校验通过后执行 Headless Smoke。两道校验的结构化诊断共用两次修复预算。打包要求候选摘要匹配两道校验凭据。
+- Smoke 使用独立 Node 服务和共享 Unix socket。Dockerfile 固定 Worker 与 Smoke 的 UID/GID。Smoke 容器使用 `network_mode: none`、`read_only: true`、受限 `/tmp` tmpfs 及进程和内存限制。启动清理残留 socket，健康检查通过 socket 请求；每候选在限时子进程中使用受限 Canvas 和确定性键盘、指针场景检测异常、非有限值、零有效绘制及附图未绘制。
+- 本阶段 Runtime 协议只增加 `input.justPressed.includes(key)` 和 `input.pointer.justPressed`，保留旧包协议和隔离。`roundRect`、`polygon`、`arc`、`gradient`、`imageEx` 和独立 `playSfx(...)` 属于下一阶段。
+
+### API 与工作区
+
+- 扩展 `POST /api/jobs` 和 `GET /api/jobs/:id`，保留旧提交形状。详情公开给作者本人，包含模式、规划与变更、落库 Token 及估算成本覆盖状态。增加作品版本历史、任务历史和 `POST /api/jobs/:id/retry`。历史使用游标分页。
+- `/studio` 与 `/studio/drafts/:gameId` 显示多轮指令、版本选择和预览发布，作品管理提供已发布作品的继续迭代入口。保留 `/create?job=…` 与 `/studio?job=…` 恢复。Remix 本期通过 API 发起，派生作品可在 Studio 编辑。Play 的 Remix 入口属于下一阶段。

@@ -90,7 +90,7 @@ describe('Responses integration', () => {
       inputs.push(JSON.parse(String(init?.body)));
       return Response.json({ object: 'response', status: 'completed', output: [{
         type: 'message', role: 'assistant', content: [{
-          type: 'output_text', text: inputs.length === 1 ? JSON.stringify(design) : playable,
+          type: 'output_text', text: inputs.length === 1 ? JSON.stringify({ decision: 'allow', design }) : playable,
         }],
       }], usage: { input_tokens: 9, output_tokens: 10 } });
     });
@@ -101,8 +101,9 @@ describe('Responses integration', () => {
     const invalid = playable.replace('ArrowRight', 'Enter').replace('draw.clear("#234567")', 'draw.circle(10, 20)');
     const diagnostics = validateGame(invalid, assetId);
     expect(diagnostics.map(({ code }) => code)).toEqual(['UNSUPPORTED_INPUT_KEY', 'CALL_ARITY']);
-    const code = await model.code(plan.value, signal, { source: invalid, diagnostics });
-    expect(plan.value).toEqual(design);
+    expect(plan.value).toEqual({ decision: 'allow', design });
+    if (plan.value.decision !== 'allow') throw new Error('Expected allowed plan');
+    const code = await model.code(plan.value.design, signal, { source: invalid, diagnostics });
     expect(inputs[0]).toMatchObject({ store: false, input: [{ content: [
       { type: 'input_text' }, { type: 'input_image', image_url: expect.stringMatching(/^data:image\/webp;base64,/) },
     ] }] });
@@ -110,6 +111,30 @@ describe('Responses integration', () => {
     expect(coding).toHaveLength(1);
     expect(JSON.parse(coding?.[0]?.text ?? '')).toEqual({ design, repair: { source: invalid, diagnostics } });
     expect(code).toMatchObject({ value: playable, usage: { inputTokens: 9, outputTokens: 10 } });
+  });
+
+  it.each([
+    [{ decision: 'block', reasonCode: 'prompt_injection' }, true, true],
+    [{ decision: 'block', reasonCode: 'unsafe_content', design: {} }, false, false],
+    [{ decision: 'allow' }, false, false],
+    [{ decision: 'block', reasonCode: 'unknown' }, false, false],
+    [{ decision: 'allow', design: { ...design, asset: null } }, true, false],
+    [{ decision: 'allow', design: { ...design, asset: null }, preservedRules: [], changes: ['提高速度'] }, false, true],
+  ])('validates planning decision %j', async (payload, first, iteration) => {
+    const model = responsesModel({
+      OPENAI_API_KEY: 'fixture', OPENAI_BASE_URL: 'http://localhost:12345/v1', OPENAI_MODEL: 'fixture',
+    }, async () => Response.json({ object: 'response', status: 'completed', output: [{
+      type: 'message', role: 'assistant', content: [{ type: 'output_text', text: JSON.stringify(payload) }],
+    }] }));
+    const signal = new AbortController().signal;
+    const initial = model.plan('移动游戏', null, signal);
+    const revised = model.iterate('提高速度', null, {
+      title: design.title, description: design.description, instructions: design.instructions, design: null, source: playable,
+    }, signal);
+    await Promise.all([
+      first ? expect(initial).resolves.toMatchObject({ value: payload }) : expect(initial).rejects.toMatchObject({ code: 'PLANNER_INVALID_OUTPUT' }),
+      iteration ? expect(revised).resolves.toMatchObject({ value: payload }) : expect(revised).rejects.toMatchObject({ code: 'PLANNER_INVALID_OUTPUT' }),
+    ]);
   });
 
   it('reports a stage deadline as a model timeout', async () => {

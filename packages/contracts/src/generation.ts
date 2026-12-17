@@ -25,3 +25,22 @@ export type GameDesign = z.infer<typeof designSchema>;
 export type Diagnostic = { code: string; line: number | null; column: number | null; message: string };
 
 export const maxGameBytes = 64 * 1024;
+
+export const generationMode = z.enum(['create', 'iterate', 'remix']);
+export type GenerationMode = z.infer<typeof generationMode>;
+export type AssetPolicy = 'inherit' | 'remove' | 'replace';
+
+const blockedPlan = z.strictObject({
+  decision: z.literal('block'),
+  reasonCode: z.enum(['unsafe_content', 'prompt_injection']),
+});
+const allowedPlan = z.strictObject({ decision: z.literal('allow'), design: designSchema });
+const allowedIteration = allowedPlan.extend({
+  preservedRules: z.array(text(300)).max(12),
+  changes: z.array(text(300)).min(1).max(12),
+});
+export const plannerOutput = z.discriminatedUnion('decision', [allowedPlan, blockedPlan]);
+export const iterationOutput = z.discriminatedUnion('decision', [allowedIteration, blockedPlan]);
+export const patchOutput = z.strictObject({ source: z.string().min(1), changeSummary: text(1000) });
+export type PlanningOutput = z.infer<typeof plannerOutput> | z.infer<typeof iterationOutput>;
+export type AllowedPlan = Extract<PlanningOutput, { decision: 'allow' }>;

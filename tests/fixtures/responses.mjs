@@ -52,7 +52,14 @@ createServer(async (request, response) => {
         assert.equal(format, 'webp');
         assert.ok(width > 0 && height > 0 && width <= 768 && height <= 768);
       }
-      text = JSON.stringify(plan(input));
+      const design = plan(input);
+      text = JSON.stringify(input.base
+        ? { decision: 'allow', design, preservedRules: ['方向键移动'], changes: ['更新目标'] }
+        : { decision: 'allow', design });
+    } else if (input.plan) {
+      assert.match(payload.instructions, /Patcher/);
+      assert.match(input.base.source, /defineGame/);
+      text = JSON.stringify({ source: script(input.plan.design.asset?.id), changeSummary: '已更新目标' });
     } else {
       assert.match(payload.instructions, /Coder/);
       assert.equal(parts.length, 1);
