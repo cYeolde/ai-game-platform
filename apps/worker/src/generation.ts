@@ -14,12 +14,14 @@ import { buildPackage, uploadPackage } from './package.js';
 import { validateGame, validatorVersion } from './validator.js';
 import { checkInstruction } from './safety-guard.js';
 import { invalidBase, readBaseVersion } from './base-version.js';
+import { requestSmoke } from './smoke-client.js';
+import { smokeVersion } from './smoke-runner.js';
 import { runGraph } from './state-graph.js';
 import type { Node } from './state-graph.js';
 
 const checkpointLost = new Error('Worker claim is no longer current');
 const graphVersion = 1;
-type NodeId = 'guard' | 'input' | 'planner' | 'iterationPlanner' | 'coder' | 'patcher' | 'static' | 'repair' | 'package';
+type NodeId = 'guard' | 'input' | 'planner' | 'iterationPlanner' | 'coder' | 'patcher' | 'static' | 'smoke' | 'repair' | 'package';
 type GraphState = {
   checkpoint: Checkpoint;
   base?: BaseContext;
@@ -105,7 +107,7 @@ export async function generate(database: Pool, storage: Storage, model: Model, j
         ? { type: 'failed', errorCode: 'CONTENT_BLOCKED', diagnosticCodes: [reason], summary: '创意被规则拦截。', durationMs: null }
         : { type: 'completed', summary: '已完成前置规则检查。', durationMs: null });
     } },
-    input: { edges: ['planner', 'iterationPlanner', 'coder', 'patcher', 'static', 'repair', 'package'], async run(state) {
+    input: { edges: ['planner', 'iterationPlanner', 'coder', 'patcher', 'static', 'smoke', 'repair', 'package'], async run(state) {
       const checkpoint = state.checkpoint;
       step = 'checking_input';
       agent = 'Worker';
@@ -127,7 +129,7 @@ export async function generate(database: Pool, storage: Storage, model: Model, j
     iterationPlanner: { edges: ['patcher', 'static'], run: (state) => plan(state, true) },
     coder: { edges: ['static'], run: (state) => code(state, false) },
     patcher: { edges: ['static'], run: (state) => code(state, false) },
-    static: { edges: ['repair', 'package'], async run(state) {
+    static: { edges: ['repair', 'smoke'], async run(state) {
       step = 'validating';
       agent = 'Validator';
       const checkpoint = state.checkpoint;
@@ -137,7 +139,32 @@ export async function generate(database: Pool, storage: Storage, model: Model, j
       checkpoint.diagnostics = rejected.length ? rejected : null;
       checkpoint.validated_sha256 = rejected.length ? null : sha256(checkpoint.candidate);
       checkpoint.validator_version = rejected.length ? null : validatorVersion;
-      return persist(state, rejected.length ? 'repair' : 'package', validationEvent(rejected));
+      return persist(state, rejected.length ? 'repair' : 'smoke', validationEvent(rejected));
+    } },
+    smoke: { edges: ['repair', 'package'], async run(state) {
+      step = 'smoke_testing';
+      agent = 'HeadlessSmokeTester';
+      const checkpoint = state.checkpoint;
+      const { candidate } = checkpoint;
+      if (candidate === null || checkpoint.validated_sha256 !== sha256(candidate)) throw Error('Static validation missing');
+      const asset = state.asset && { id: state.asset.id, width: state.asset.width, height: state.asset.height, mediaType: state.asset.media_type };
+      const started = performance.now();
+      const diagnostics = await requestSmoke({ source: candidate, asset }, signal).catch(() => {
+        signal.throwIfAborted();
+        throw new RetryableStorageError('SMOKE_UNAVAILABLE', '冒烟执行服务暂不可用，将在下次领取时重试。');
+      });
+      checkpoint.diagnostics = diagnostics.length ? diagnostics : null;
+      if (diagnostics.length) {
+        checkpoint.validated_sha256 = null;
+        checkpoint.validator_version = null;
+      }
+      checkpoint.smoke_sha256 = diagnostics.length ? null : sha256(candidate);
+      checkpoint.smoke_version = diagnostics.length ? null : smokeVersion;
+      return persist(state, diagnostics.length ? 'repair' : 'package', {
+        type: diagnostics.length ? 'rejected' : 'completed',
+        summary: diagnostics.length ? '脚本未通过运行期冒烟测试。' : '已通过多帧和输入场景冒烟测试。',
+        durationMs: Math.round(performance.now() - started), diagnosticCodes: diagnostics.map(({ code }) => code),
+      });
     } },
     repair: { edges: ['static'], async run(state) {
       const checkpoint = state.checkpoint;
@@ -199,7 +226,10 @@ function nextAfterInput(checkpoint: Checkpoint, job: Claim): NodeId {
   if (checkpoint.candidate === null) return job.mode === 'create' ? 'coder' : 'patcher';
   if (checkpoint.next_node === 'repair' && checkpoint.diagnostics?.length) return 'repair';
   if (checkpoint.validated_sha256 === sha256(checkpoint.candidate) && checkpoint.validator_version === validatorVersion &&
-      checkpoint.diagnostics === null) return 'package';
+      checkpoint.diagnostics === null) {
+    return checkpoint.smoke_version === smokeVersion && checkpoint.smoke_sha256 === checkpoint.validated_sha256
+      ? 'package' : 'smoke';
+  }
   return 'static';
 }
 
@@ -214,6 +244,7 @@ function validationEvent(diagnostics: Diagnostic[]): Progress {
   }
   return {
     step: 'validating', agent: 'Validator', type: diagnostic ? 'rejected' : 'completed', durationMs: null, summary,
+    diagnosticCodes: diagnostics.map(({ code }) => code),
   };
 }
 

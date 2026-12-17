@@ -22,7 +22,7 @@ export const designSchema = z.strictObject({
 }).refine((design) => new Set(design.tags).size === design.tags.length, { path: ['tags'] });
 
 export type GameDesign = z.infer<typeof designSchema>;
-export type Diagnostic = { code: string; line: number | null; column: number | null; message: string };
+export type Diagnostic = { code: string; line: number | null; column: number | null; message: string; phase?: 'smoke'; frame?: number; scenario?: string };
 
 export const maxGameBytes = 64 * 1024;
 

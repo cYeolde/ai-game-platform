@@ -4,7 +4,7 @@ import sharp from 'sharp';
 
 /** @param {{ prompt: string, asset: { id: string } | null }} input */
 function plan(input) {
-  const mode = input.prompt.includes('[exhaust]') ? 'exhaust' : input.prompt.includes('[repair]') ? 'repair' : 'direct';
+  const mode = ['exhaust', 'repair', 'smoke', 'mixed'].find((name) => input.prompt.includes('[' + name + ']')) ?? 'direct';
   return {
     title: '彩色竞速 · ' + mode, description: '移动角色到终点。', tags: ['竞速'], instructions: '按右方向键到达终点。',
     themeColor: '#123456', mechanic: mode, controls: '右方向键', objective: '到达终点', scoring: '到达得一分',
@@ -64,10 +64,17 @@ createServer(async (request, response) => {
       assert.match(payload.instructions, /Coder/);
       assert.equal(parts.length, 1);
       if (input.repair) {
-        assert.deepEqual(input.repair.diagnostics.map((/** @type {{code: string}} */ item) => item.code), ['INVALID_SYNTAX']);
+        const { mechanic } = input.design;
+        const expected = mechanic === 'smoke' || (mechanic === 'mixed' && input.repair.source.includes('defineGame'))
+          ? 'SMOKE_UPDATE_EXCEPTION' : 'INVALID_SYNTAX';
+        assert.deepEqual(input.repair.diagnostics.map((/** @type {{code: string}} */ item) => item.code), [expected]);
+        if (expected === 'SMOKE_UPDATE_EXCEPTION') assert.equal(input.repair.diagnostics[0].scenario, 'ArrowRight');
       }
       const { mechanic, asset } = input.design;
-      text = mechanic === 'exhaust' || (mechanic === 'repair' && !input.repair) ? 'let x = ;' : script(asset?.id);
+      const broken = script(asset?.id).replace('state.x += 550 * dtMs / 1000', 'state.x = state.absent.x');
+      text = mechanic === 'exhaust' || (mechanic === 'repair' && !input.repair) ||
+        (mechanic === 'mixed' && (!input.repair || input.repair.source.includes('defineGame'))) ? 'let x = ;'
+        : (mechanic === 'smoke' && !input.repair) || mechanic === 'mixed' ? broken : script(asset?.id);
     }
     response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
       object: 'response', status: 'completed', output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] }],

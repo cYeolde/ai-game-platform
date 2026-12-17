@@ -19,7 +19,8 @@ COPY --from=build --chown=node:node /app/package.json ./
 COPY --from=build --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/dist ./dist
 COPY --from=build --chown=node:node /app/db ./db
-USER node
+RUN install -d -o 1000 -g 1000 -m 0700 /app/smoke-ipc
+USER 1000:1000
 
 FROM nginx:1.28-alpine AS web
 COPY apps/web/nginx.conf /etc/nginx/conf.d/default.conf

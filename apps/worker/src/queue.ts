@@ -1,3 +1,4 @@
+import { smokeVersion } from './smoke-runner.js';
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import type { AllowedPlan, AssetPolicy, Diagnostic, GameDesign, GenerationMode } from '../../../packages/contracts/src/generation.js';
@@ -170,11 +171,11 @@ export async function commitVersion(database: Pool, job: Claim, manifest: GameMa
       )
       SELECT $1, $2, 'generation', $3, 'ready', $4, $5, $6, $7, $8, $9, $10, j.base_version_id, c.design, c.change_summary, c.validated_sha256
         FROM generation_package_attempts p
-        JOIN generation_checkpoints c ON c.job_id = p.job_id AND c.validated_sha256 IS NOT NULL
+        JOIN generation_checkpoints c ON c.job_id = p.job_id AND c.smoke_sha256 = c.validated_sha256 AND c.smoke_version = $12
         JOIN generation_jobs j ON j.id = p.job_id
         WHERE p.job_id = $3 AND p.version_id = $1 AND p.attempt = $11
     `, [versionId, job.game_id, job.id, design.title, design.description, design.instructions, design.tags,
-      prefix + manifest.cover, prefix + 'manifest.json', design.themeColor, job.attempts]);
+      prefix + manifest.cover, prefix + 'manifest.json', design.themeColor, job.attempts, smokeVersion]);
     if (inserted.rowCount !== 1) throw new Error('Candidate version is missing its validated script or upload record');
     const { rowCount } = await connection.query(`
       WITH completed AS (

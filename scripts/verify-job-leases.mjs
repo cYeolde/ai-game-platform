@@ -3,9 +3,12 @@ import { randomUUID } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { Pool } from 'pg';
 import { beginUpload, claimJob, commitVersion, readCheckpoint, recordProgress, renewLease, reserveRepair, saveCandidate, savePlan, writeGraphCheckpoint } from './dist/apps/worker/src/queue.js';
+import { requestSmoke } from './dist/apps/worker/src/smoke-client.js';
+import { smokeVersion } from './dist/apps/worker/src/smoke-runner.js';
 import { generate } from './dist/apps/worker/src/generation.js';
 import { responsesModel } from './dist/apps/worker/src/responses.js';
-import { validateGame } from './dist/apps/worker/src/validator.js';
+import { validateGame, validatorVersion } from './dist/apps/worker/src/validator.js';
+import { sha256 } from './dist/apps/worker/src/storage.js';
 import { connectStorage } from './dist/packages/platform/src/config.js';
 
 const schema = 'lease_test_' + randomUUID().replaceAll('-', '');
@@ -123,11 +126,18 @@ try {
   assert.equal(await reserveRepair(database, previous, 2, event), false);
   assert.equal(await reserveRepair(database, current, 2, event), true);
   assert.equal(await reserveRepair(database, current, 3, event), false);
+  const source = 'defineGame({init(config) { return {}; }, update(state, dt, input) {}, render(state, draw) { draw.rect(10, 10, 20, 20, "#fff"); }});';
+  assert.deepEqual(validateGame(source, null), []);
   assert.equal(await saveCandidate(database, current, {
-    source: 'valid game source for queue test', revision: 2, diagnostics: null, digest: 'a'.repeat(64), validatorVersion: 1,
+    source, revision: 2, diagnostics: null, digest: sha256(source), validatorVersion,
   }, event), true);
   const committedVersion = randomUUID();
   const manifest = { gameId: versionGameId, versionId: committedVersion, cover: 'cover.svg' };
+  const smokeCheckpoint = await readCheckpoint(database, current);
+  assert.deepEqual(await requestSmoke({ source: smokeCheckpoint.candidate, asset: null }, new AbortController().signal), []);
+  assert.equal(await writeGraphCheckpoint(database, current, {
+    ...smokeCheckpoint, smoke_sha256: smokeCheckpoint.validated_sha256, smoke_version: smokeVersion,
+  }, event), true);
   await assert.rejects(commitVersion(database, current, manifest, plan, 10), /upload record/);
   assert.equal(await beginUpload(database, current, committedVersion), true);
   assert.equal(await commitVersion(database, previous, { ...manifest, versionId: orphan }, plan, 10), false);

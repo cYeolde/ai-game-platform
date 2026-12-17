@@ -103,6 +103,25 @@ services:
       timeout: 3s
       retries: 20
 
+  smoke:
+    <<: *services
+    command: ["node", "dist/apps/worker/src/smoke-server.js"]
+    network_mode: none
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev,mode=1777
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 64
+    volumes:
+      - smoke-ipc:/app/smoke-ipc
+    healthcheck:
+      test: ["CMD", "node", "dist/apps/worker/src/smoke-server.js", "health"]
+      interval: 2s
+      timeout: 2s
+      retries: 10
+
   worker:
     <<: *services
     command: ["npm", "run", "start:worker"]
@@ -113,7 +132,11 @@ services:
       OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6.2-sol}
       S3_ACCESS_KEY_ID: ${S3_WORKER_ACCESS_KEY_ID:-example-worker-user}
       S3_SECRET_ACCESS_KEY: ${S3_WORKER_SECRET_ACCESS_KEY:-example-worker-password}
+    volumes:
+      - smoke-ipc:/app/smoke-ipc:ro
     depends_on:
+      smoke:
+        condition: service_healthy
       minio-runtime-access:
         condition: service_completed_successfully
 
@@ -144,3 +167,4 @@ services:
 volumes:
   postgres-data:
   minio-data:
+  smoke-ipc:

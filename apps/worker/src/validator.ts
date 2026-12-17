@@ -3,7 +3,7 @@ import type { AnyNode, CallExpression, Expression, ForStatement, Function as Ast
 import { maxGameBytes } from '../../../packages/contracts/src/generation.js';
 import type { Diagnostic } from '../../../packages/contracts/src/generation.js';
 
-export const validatorVersion = 6;
+export const validatorVersion = 7;
 const gameKeys = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a', 'd', 'w', 's', ' ']);
 const mathMethods = new Set(['abs', 'min', 'max', 'round', 'floor', 'ceil', 'trunc', 'sqrt', 'sin', 'cos', 'pow', 'sign', 'hypot', 'atan2']);
 const drawArity = new Map([['clear', [1]], ['rect', [5]], ['circle', [4]], ['line', [5, 6]], ['text', [4, 5]], ['image', [5]]]);
@@ -28,7 +28,7 @@ export const coderContract = [
   'You may declare named synchronous helper functions with names starting game_ before defineGame. Use at most eight helpers with at most six distinct named parameters each. Helpers can call earlier helpers. Pass only plain game data.',
   'init returns plain game state. Use config.width, config.height, config.seed and config.assets. Canvas is 720 by 450.',
   'update mutates game state, uses dtMs in milliseconds and returns nothing while running or {outcome:"win"|"lose",score:number,reason:string}.',
-  'Use input.keys.includes with a literal supported key: ' + JSON.stringify([...gameKeys]) + '. The space key is one literal space. Pointer has x, y, down.',
+  'Use input.keys.includes with a literal supported key: ' + JSON.stringify([...gameKeys]) + '. The space key is one literal space. Use input.justPressed.includes for one-frame key edges. Pointer has x, y, down, justPressed.',
   'draw offers clear(color), rect(x,y,w,h,color), circle(x,y,r,color), line(x1,y1,x2,y2,color,width?), text(text,x,y,color,size?), image(assetId,x,y,w,h).',
   drawScopeMessage,
   'If an asset is provided, render must directly draw.image with that exact string ID, positive dimensions, and a position where it is visible on the canvas during play.',
@@ -391,7 +391,7 @@ class GameValidator {
         }
       } else if (name === 'includes' && object.type === 'MemberExpression' && !object.computed && !object.optional &&
                  object.object.type === 'Identifier' && scope.get(object.object.name) === 'input' &&
-                 object.property.type === 'Identifier' && object.property.name === 'keys') {
+                 object.property.type === 'Identifier' && ['keys', 'justPressed'].includes(object.property.name)) {
         const key = args[0];
         if (args.length !== 1 || key?.type !== 'Literal' || typeof key.value !== 'string' || !gameKeys.has(key.value)) {
           reject(node, 'UNSUPPORTED_INPUT_KEY', 'Use one literal key supported by the Shell: ' + JSON.stringify([...gameKeys]));

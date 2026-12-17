@@ -12,7 +12,7 @@ export type Asset = {
 };
 
 export class RetryableStorageError extends Error {
-  constructor(readonly code: 'ASSET_READ_INTERRUPTED' | 'PACKAGE_UPLOAD_INTERRUPTED' | 'BASE_READ_INTERRUPTED', readonly summary: string) {
+  constructor(readonly code: 'ASSET_READ_INTERRUPTED' | 'PACKAGE_UPLOAD_INTERRUPTED' | 'BASE_READ_INTERRUPTED' | 'SMOKE_UNAVAILABLE', readonly summary: string) {
     super(summary);
   }
 }
