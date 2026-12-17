@@ -157,3 +157,13 @@
 - Validator 加权回调预算从 20,000 调整至 40,000，保留固定循环和嵌套上界以及隔离 Smoke。生成提示建议缩小实体、星星数组，并提醒使用小写 WASD。
 - 干净 Node 22 安装、lint、类型检查、39 项单测和构建通过。隔离 Compose 的 5 项 Chrome 回归包含模型超时和版本迭代。另用真实 Responses 和原附图通过生成、预览、发布及访客加载。验收任务为 `6e173c50-1be7-4490-b481-9a21eb8ce5dc`，版本为 `f8de4bae-af9c-4a6a-b2c9-7205468f0b3d`。Planner 18.3 秒、Coder 97.3 秒，首稿仍收到 `UNSUPPORTED_INPUT_KEY` 和 `EXECUTION_COMPLEXITY`，一次修复耗时 82.9 秒并通过 AST 和 Smoke。任务总耗时 198.9 秒，Chrome 确认计时运行时递增、终态锁定、附图已加载且版本可发布。
 - 默认 Compose 已重建并保留原 PostgreSQL 与 MinIO 卷。Chrome 核对 `/assets/index-DhhaeG_a.js` 和样例游戏就绪，默认 Worker 核对 Validator 版本为 8。
+- **用户反馈与验收边界**。用户报告两次复现时 Planner 均约 16.5 秒，Coder 为 73–85 秒，首稿触发 `EXECUTION_COMPLEXITY`，首次修复请求在 90 秒超时。验收沿用原提示词，真实发布在隔离项目完成。可选思考强度参数由适配器测试覆盖，真实复跑沿用网关默认值。修复提交为 `2e55dba`。
+
+### 2026-12-18 · 前端交互细节打磨与迭代附图血缘重构
+
+- **目标、工具和模型**。用 Antigravity（Gemini，High 推理强度）、Docker Compose（OrbStack）、Node 22、PostgreSQL、Vitest 和内置浏览器打磨前端视觉一致性与微交互，并重构多轮迭代的附图交互与后端按版本血缘解析。
+- **关键 Prompt**。第一轮要求「创作游戏界面去掉右侧 AI 创作 / 作品管理 / 我的收藏 切换；详细扫描按钮、卡片、输入框等效果并优化适配；已发布作品继续迭代时，“需求历史”改为“创作历史”，把“版本 v1 · 星星落篮（线上）”改美观」。第二轮用户追问第三次迭代时基版附图的继承关系，指出「上传新图 + 同时勾选移除基版附图直接报错拦截，这符合逻辑吗，重新思考设计一下」，对比方案后确认「执行方案 A」。
+- **AI 贡献**。第一轮移除创作页冗余子导航并在草稿/迭代页保留语义标题与返回入口，重构「创作历史」时间轴卡片与磨砂胶囊版本选择器（含线上状态光晕），修复发现页与游玩页已点赞/已收藏按钮 hover 样式被覆盖的 CSS 优先级问题、作品卡片底部三元素对齐错位及重试/生成按钮撑满整行问题，并为桌面端右侧预览卡片增加 `sticky` 吸顶。第二轮在不改表的前提下，于 `GET /api/games/:gameId/versions` 增加 PostgreSQL 递归 CTE，沿 `parent_version_id` 与 `asset_policy` 追溯每个版本真实生效的附图（返回 `hasAsset` 及仅对作者可见的 `assetId`，避免跨作者 Remix 泄露私有素材 ID），将前端迭代表单重构为单一“所见即所得”附图槽位，支持直接预览当前版本附图、拖拽替换、一键移除与恢复及版本切换自动联动。
+- **AI 出错与人工修正**。原有“上传框 + 移除基版附图复选框”拆分结构把后端互斥枚举直接暴露给用户，导致可做出非法组合并在提交时报错，且无法直观看到当前版本有无附图、继承自哪一版。用户从多轮迭代视角发现交互逻辑缺陷并要求重新设计；AI 反思后给出方案 A（后端血缘解析 + 前端所见即所得附图槽位）和方案 B（纯前端三选一），由用户拍板采用方案 A 后由 AI 落地。首轮视觉巡检截图亦发现左侧滚动历史时右侧预览留白，随即补充桌面端 `sticky` 吸顶并复验。
+- **Review 与验证**。两轮改动均在 Node 22 容器通过 `npm run lint`、`npm run typecheck`、`npm run build` 和 `npm test`（4 个测试文件、39 项测试全通）。在默认 PostgreSQL 实测递归 CTE 对 10 条既有版本的带图/无图判定准确；重建并部署默认 Compose 的 `api`（healthy）与 `web` 服务（保留既有数据库与对象存储卷），内置浏览器只读访问 `http://localhost:5173` 核对最新构建资源（`index-pKkrjjea.css`、`index-C67aPk9_.js`）、`/api/games/:gameId/versions` 返回 `200` 及多页面无横向溢出。
+- **证据与待办**。前端打磨本地提交为 `cce32d7`，方案 A 附图血缘与交互重构本地提交为 `3c471c1`。隔离环境多轮换图/移除附图的完整端到端回归可按需补跑。[version-history.ts](../apps/api/src/version-history.ts) · [studio-history.tsx](../apps/web/src/studio-history.tsx) · [image-upload.tsx](../apps/web/src/image-upload.tsx) · [create.tsx](../apps/web/src/create.tsx) · [styles.css](../apps/web/src/styles.css)
