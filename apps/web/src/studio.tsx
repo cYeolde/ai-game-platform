@@ -7,10 +7,10 @@ import { ApiError, displayError, requestApi } from './http.js';
 
 type WorkPage = ReturnType<typeof workPage.parse>;
 
-function WorkCoverImage({ assetId, title }: { assetId: string; title: string }) {
+function WorkCoverImage({ src, alt, title }: { src: string | null; alt: string; title: string }) {
   const [failed, setFailed] = useState(false);
-  return failed ? <span className="work-cover-label">{title}</span>
-    : <img src={'/api/assets/' + assetId} alt="草稿附图" loading="lazy" onError={() => setFailed(true)} />;
+  return failed || !src ? <span className="work-cover-label">{title}</span>
+    : <img src={src} alt={alt} loading="lazy" onError={() => setFailed(true)} />;
 }
 
 export function DraftRoute({ onSessionExpired }: { onSessionExpired: () => void }) {
@@ -126,13 +126,13 @@ function Works({ tab, onSessionExpired }: { tab: 'drafts' | 'published'; onSessi
       {page.items.map((work) => {
         const badge = statusInfo(work);
         const deletion = deletions[work.gameId];
+        const cover = work.assetId ? '/api/assets/' + work.assetId : work.coverUrl;
         return <li key={work.gameId} className="work-card">
           <div className="work-cover">
             <span className="work-status-badge">
               <span className={`work-dot ${badge.dot}`} />{badge.label}
             </span>
-            {work.assetId ? <WorkCoverImage key={work.assetId} assetId={work.assetId} title={work.title} />
-              : <span className="work-cover-label">{work.title}</span>}
+            <WorkCoverImage key={cover} src={cover} alt={tab === 'published' ? '游戏封面' : '草稿附图'} title={work.title} />
           </div>
           <div className="work-card-body">
             <div>

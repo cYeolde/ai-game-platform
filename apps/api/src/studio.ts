@@ -30,7 +30,7 @@ type DraftRow = { prompt: string; asset_id: string | null; revision: number; upd
 const jobSummary = `CASE WHEN j.id IS NULL THEN NULL ELSE jsonb_build_object(
   'jobId', j.id, 'status', j.status, 'availability', v.status) END AS latest_job`;
 
-export function registerStudio(api: FastifyInstance, database: Pool, web: string) {
+export function registerStudio(api: FastifyInstance, database: Pool, web: string, runtime: string) {
   api.post('/api/studio/drafts', { bodyLimit: 32_768 }, async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
     protectMutation(request, web);
@@ -189,10 +189,11 @@ export function registerStudio(api: FastifyInstance, database: Pool, web: string
     const timestamp = published ? 'g.published_at' : 'COALESCE(d.updated_at, g.publication_updated_at, j.created_at)';
     const { rows } = await database.query<{
       id: string; slug: string; title: string; updated_at: Date; cursor_at: string; latest_job: Draft['latestJob'];
-      asset_id: string | null;
+      asset_id: string | null; cover_key: string | null;
     }>(`
       SELECT g.id, g.slug, COALESCE(p.title, NULLIF(split_part(d.prompt, E'\\n', 1), ''), '未命名草稿') AS title,
              CASE WHEN g.published_version_id IS NULL THEN d.asset_id END AS asset_id,
+             p.cover_key,
              ${timestamp} AS updated_at,
              to_char(${timestamp} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_at,
              ${jobSummary}
@@ -210,6 +211,7 @@ export function registerStudio(api: FastifyInstance, database: Pool, web: string
     `, [user.id, cursor?.at ?? null, cursor?.id ?? null, limit + 1]);
     const page = pageRows(rows, limit);
     return { items: page.items.map((row) => ({ gameId: row.id, slug: row.slug, title: row.title.slice(0, 100),
-      updatedAt: row.updated_at.toISOString(), latestJob: row.latest_job, assetId: row.asset_id })), nextCursor: page.nextCursor };
+      updatedAt: row.updated_at.toISOString(), latestJob: row.latest_job, assetId: row.asset_id,
+      coverUrl: row.cover_key ? new URL(row.cover_key, runtime).href : null })), nextCursor: page.nextCursor };
   });
 }

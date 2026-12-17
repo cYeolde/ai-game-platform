@@ -67,7 +67,7 @@ api.get<{ Params: { slug: string } }>('/api/games/:slug', async (request, reply)
 
 registerAuth(api, database, web);
 registerJobs(api, database, web);
-registerStudio(api, database, web);
+registerStudio(api, database, web, runtime);
 registerHistory(api, database);
 
 registerDiscovery(api, database, web, runtime);

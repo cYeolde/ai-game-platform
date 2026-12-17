@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { designSchema, generationMode } from './generation.js';
 
-import { gameIdSchema, slugSchema } from './play.js';
+import { gameCardSchema, gameIdSchema, slugSchema } from './play.js';
 
 export const emptyDraftMessage = '请填写游戏创意或上传一张图片。';
 
@@ -32,6 +32,7 @@ export const workPage = z.strictObject({
   items: z.array(z.strictObject({
     gameId: gameIdSchema, slug: slugSchema, title: z.string(), updatedAt: z.iso.datetime(), latestJob: jobSummary.nullable(),
     assetId: z.uuid().nullable(),
+    coverUrl: gameCardSchema.shape.coverUrl.nullable(),
   })),
   nextCursor: z.string().nullable(),
 });

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import type { APIRequestContext } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
 import { jobAccepted, jobResponse, publishResponse } from '../../packages/contracts/src/create.js';
 import { versionHistory, jobHistory } from '../../packages/contracts/src/studio.js';
 
@@ -32,6 +32,12 @@ function ready(job: Awaited<ReturnType<typeof waitJob>>) {
   return job.result;
 }
 
+async function expectPublishedCover(page: Page, versionId: string) {
+  const cover = page.getByRole('img', { name: '游戏封面' });
+  await expect(cover).toHaveAttribute('src', new RegExp('/versions/' + versionId + '/cover\\.'));
+  await expect.poll(() => cover.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+}
+
 test('public v1 remains live during Studio iteration and rollback updates one slug', async ({ page, browser }) => {
   expect(process.env.P3_TEST_FIXTURE).toBe('1');
   await register(page.request);
@@ -46,6 +52,7 @@ test('public v1 remains live during Studio iteration and rollback updates one sl
   const publication = publishResponse.parse(await (await firstPublish).json());
   expect(publication.publicationRevision).toBe(1);
   await page.goto('/studio/works?tab=published');
+  await expectPublishedCover(page, v1.versionId);
   await page.getByRole('link', { name: '继续迭代' }).click();
   await page.getByLabel('修改需求').fill('第二轮加快角色');
   const acceptedTask = page.waitForResponse((response) => response.url().endsWith('/api/jobs') && response.request().method() === 'POST');
@@ -67,6 +74,9 @@ test('public v1 remains live during Studio iteration and rollback updates one sl
     await expect.poll(async () => (await (await page.request.get(route + '/versions')).json()).publishedVersionId).toBe(v2.versionId);
     await play.reload();
     await expect(play.locator('iframe')).toHaveAttribute('src', new RegExp(v2.versionId));
+    const works = await page.context().newPage();
+    await works.goto('/studio/works?tab=published');
+    await expectPublishedCover(works, v2.versionId);
 
     const third = await submit(page.request, { mode: 'iterate', gameId: v1.gameId, baseVersionId: v2.versionId, instruction: '第三轮调低难度' });
     const v3 = ready(await waitJob(page.request, third.jobId));
@@ -78,6 +88,12 @@ test('public v1 remains live during Studio iteration and rollback updates one sl
     await page.getByRole('button', { name: '切换线上版本' }).click();
     const rollback = publishResponse.parse(await (await pending).json());
     expect(rollback).toMatchObject({ versionId: v1.versionId, publishedAt: publication.publishedAt, publicationRevision: 3 });
+    await works.reload();
+    await expectPublishedCover(works, v1.versionId);
+    await works.route('**/versions/' + v1.versionId + '/cover.*', (request) => request.abort());
+    await works.reload();
+    await expect(works.locator('.work-cover-label')).toBeVisible();
+    await works.close();
     const manifestV2 = new URL('/games/' + v2.gameId + '/versions/' + v2.versionId + '/manifest.json',
       process.env.PLAYWRIGHT_RUNTIME_ORIGIN);
     const superseded = await visitor.request.get(manifestV2.href);
