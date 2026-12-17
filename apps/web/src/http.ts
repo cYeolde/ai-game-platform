@@ -4,7 +4,7 @@ export async function readJson(url: string, signal: AbortSignal): Promise<unknow
     redirect: 'error',
     signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
   });
-  if (!response.ok) throw new Error('Request failed');
+  if (!response.ok) throw new ApiError(response.status, 'Request failed');
   return response.json();
 }
 

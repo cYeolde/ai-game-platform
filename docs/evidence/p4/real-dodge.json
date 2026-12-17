@@ -1,0 +1,129 @@
+{
+  "model": "real Responses",
+  "task": "obstacle dodge",
+  "jobId": "7225889c-9cb0-4813-aae2-45153ed4c55a",
+  "gameId": "be7aa42b-0292-4f33-b433-6ba3c16e209e",
+  "versionId": "70a4b7e6-51fd-4073-b406-2f619472b9a8",
+  "assetId": null,
+  "title": "轨道闪避",
+  "outcome": "挑战成功\n\n胜利 · 6.0 秒\n\n得分 0",
+  "publishedAt": "2026-12-17T08:14:17.724Z",
+  "events": [
+    {
+      "attempt": 1,
+      "agent": "Worker",
+      "step": "checking_input",
+      "type": "claimed",
+      "summary": "Worker 已领取，开始检查任务输入。",
+      "durationMs": null,
+      "at": "2026-12-17T08:13:12.046Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Worker",
+      "step": "checking_input",
+      "type": "completed",
+      "summary": "已确认任务无需附图。",
+      "durationMs": 1,
+      "at": "2026-12-17T08:13:12.056Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Planner",
+      "step": "planning",
+      "type": "started",
+      "summary": "正在根据创意制定游戏规划。",
+      "durationMs": null,
+      "at": "2026-12-17T08:13:12.057Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Planner",
+      "step": "planning",
+      "type": "completed",
+      "summary": "已保存玩法、操作和胜负条件。",
+      "durationMs": 14897,
+      "at": "2026-12-17T08:13:26.960Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Coder",
+      "step": "coding",
+      "type": "started",
+      "summary": "正在根据已保存的规划生成游戏脚本。",
+      "durationMs": null,
+      "at": "2026-12-17T08:13:26.969Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Coder",
+      "step": "coding",
+      "type": "completed",
+      "summary": "已收到完整候选脚本。",
+      "durationMs": 42370,
+      "at": "2026-12-17T08:14:09.353Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Validator",
+      "step": "validating",
+      "type": "completed",
+      "summary": "游戏脚本通过语法、运行协议和素材引用校验。",
+      "durationMs": null,
+      "at": "2026-12-17T08:14:09.353Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Worker",
+      "step": "packaging",
+      "type": "started",
+      "summary": "正在构建版本运行包。",
+      "durationMs": null,
+      "at": "2026-12-17T08:14:09.361Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Worker",
+      "step": "uploading",
+      "type": "started",
+      "summary": "正在上传运行包并逐项回读校验。",
+      "durationMs": null,
+      "at": "2026-12-17T08:14:09.365Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Worker",
+      "step": "completed",
+      "type": "completed",
+      "summary": "运行包已回读校验并登记版本，可以预览。",
+      "durationMs": 57359,
+      "at": "2026-12-17T08:14:09.413Z"
+    }
+  ],
+  "runtimeRequests": [
+    {
+      "path": "/games/be7aa42b-0292-4f33-b433-6ba3c16e209e/versions/70a4b7e6-51fd-4073-b406-2f619472b9a8/cover.svg",
+      "status": 200
+    },
+    {
+      "path": "/games/be7aa42b-0292-4f33-b433-6ba3c16e209e/versions/70a4b7e6-51fd-4073-b406-2f619472b9a8/manifest.json",
+      "status": 200
+    },
+    {
+      "path": "/games/be7aa42b-0292-4f33-b433-6ba3c16e209e/versions/70a4b7e6-51fd-4073-b406-2f619472b9a8/index.html",
+      "status": 200
+    },
+    {
+      "path": "/games/be7aa42b-0292-4f33-b433-6ba3c16e209e/versions/70a4b7e6-51fd-4073-b406-2f619472b9a8/runtime-shell.js",
+      "status": 200
+    },
+    {
+      "path": "/games/be7aa42b-0292-4f33-b433-6ba3c16e209e/versions/70a4b7e6-51fd-4073-b406-2f619472b9a8/runtime.css",
+      "status": 200
+    },
+    {
+      "path": "/games/be7aa42b-0292-4f33-b433-6ba3c16e209e/versions/70a4b7e6-51fd-4073-b406-2f619472b9a8/game.js",
+      "status": 200
+    }
+  ]
+}

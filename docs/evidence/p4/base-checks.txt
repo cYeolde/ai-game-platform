@@ -1,0 +1,15 @@
+added 284 packages, and audited 292 packages in 3s
+found 0 vulnerabilities
+> lint
+> eslint .
+> typecheck
+> tsc --noEmit
+> test
+> vitest run
+ Test Files  2 passed (2)
+      Tests  20 passed (20)
+> build
+> tsc && npm run build --workspace @game/web
+> @game/web@0.1.0 build
+> vite build
+✓ built in 1.11s

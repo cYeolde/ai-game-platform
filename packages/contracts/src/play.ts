@@ -68,6 +68,7 @@ export const gameCardSchema = z.strictObject({
   publishedAt: z.iso.datetime(),
   themeColor: themeColorSchema,
   coverUrl: z.url({ protocol: /^https?$/ }),
+  createSample: z.literal(true).optional(),
 });
 export type GameCard = z.infer<typeof gameCardSchema>;
 
@@ -90,3 +91,17 @@ export const runtimeMessageSchema = z.discriminatedUnion('type', [
   }),
 ]);
 export type RuntimeMessage = z.infer<typeof runtimeMessageSchema>;
+
+export const playLoadErrorCodeSchema = z.enum([
+  'MANIFEST_NOT_FOUND', 'MANIFEST_UNAVAILABLE', 'MANIFEST_INVALID', 'START_TIMEOUT', 'RUNTIME_ERROR',
+]);
+export type PlayLoadErrorCode = z.infer<typeof playLoadErrorCodeSchema>;
+
+const playEventTarget = { playSessionId: session, gameId: gameIdSchema, versionId: gameIdSchema };
+export const playEventSchema = z.discriminatedUnion('eventType', [
+  z.strictObject({ ...playEventTarget, eventType: z.literal('load_start') }),
+  z.strictObject({ ...playEventTarget, eventType: z.literal('load_ready'), durationMs: z.int().min(0).max(120_000) }),
+  z.strictObject({ ...playEventTarget, eventType: z.literal('load_error'), errorCode: playLoadErrorCodeSchema }),
+  z.strictObject({ ...playEventTarget, eventType: z.literal('game_over') }),
+]);
+export type PlayEvent = z.infer<typeof playEventSchema>;

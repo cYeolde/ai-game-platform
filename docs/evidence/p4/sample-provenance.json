@@ -1,0 +1,72 @@
+{
+    "jobId": "042dcd42-3ebe-4829-8385-f1ec641d2d88",
+    "model": "real Responses",
+    "events": [
+        {
+            "step": "checking_input",
+            "type": "claimed",
+            "agent": "Worker",
+            "durationMs": null
+        },
+        {
+            "step": "checking_input",
+            "type": "completed",
+            "agent": "Worker",
+            "durationMs": 2
+        },
+        {
+            "step": "planning",
+            "type": "started",
+            "agent": "Planner",
+            "durationMs": null
+        },
+        {
+            "step": "planning",
+            "type": "completed",
+            "agent": "Planner",
+            "durationMs": 13742
+        },
+        {
+            "step": "coding",
+            "type": "started",
+            "agent": "Coder",
+            "durationMs": null
+        },
+        {
+            "step": "coding",
+            "type": "completed",
+            "agent": "Coder",
+            "durationMs": 33932
+        },
+        {
+            "step": "validating",
+            "type": "completed",
+            "agent": "Validator",
+            "durationMs": null
+        },
+        {
+            "step": "packaging",
+            "type": "started",
+            "agent": "Worker",
+            "durationMs": null
+        },
+        {
+            "step": "uploading",
+            "type": "started",
+            "agent": "Worker",
+            "durationMs": null
+        },
+        {
+            "step": "completed",
+            "type": "completed",
+            "agent": "Worker",
+            "durationMs": 47827
+        }
+    ],
+    "gameId": "4dd57572-612e-48b2-b61d-22689eb5b08b",
+    "status": "succeeded",
+    "assetId": "060bcb9b-c12f-4ba8-a14a-f2e6e648b5a5",
+    "versionId": "87cc3913-d257-4e8c-b81b-a9adf8ad0a88",
+    "publishedAt": "2026-12-16T20:30:01.253794+00:00",
+    "previewConfirmedAt": "2026-12-16T20:30:00.334958+00:00"
+}

@@ -1,0 +1,119 @@
+{
+  "games": [
+    {
+      "slug": "game-4dd57572-612e-48b2-b61d-22689eb5b08b",
+      "version_id": "87cc3913-d257-4e8c-b81b-a9adf8ad0a88",
+      "published_at": "2026-12-16T20:30:01.253Z",
+      "archived_source_job_id": "042dcd42-3ebe-4829-8385-f1ec641d2d88"
+    },
+    {
+      "slug": "lighthouse-maze",
+      "version_id": "20000000-0000-4000-8000-000000000004",
+      "published_at": "2026-12-17T08:08:57.492Z",
+      "archived_source_job_id": null
+    },
+    {
+      "slug": "star-catcher",
+      "version_id": "20000000-0000-4000-8000-000000000003",
+      "published_at": "2026-12-17T08:08:57.520Z",
+      "archived_source_job_id": null
+    }
+  ],
+  "repeatedInitialization": true,
+  "checks": {
+    "accepted": 204,
+    "duplicate": 204,
+    "extraField": 400,
+    "wrongVersion": 404,
+    "oversized": 413,
+    "crossOrigin": 403
+  },
+  "stored": [
+    {
+      "playSessionId": "2987f145-45be-4386-8866-395fed3435f4",
+      "gameId": "4dd57572-612e-48b2-b61d-22689eb5b08b",
+      "versionId": "87cc3913-d257-4e8c-b81b-a9adf8ad0a88",
+      "eventType": "game_over",
+      "durationMs": null,
+      "errorCode": null
+    },
+    {
+      "playSessionId": "2987f145-45be-4386-8866-395fed3435f4",
+      "gameId": "4dd57572-612e-48b2-b61d-22689eb5b08b",
+      "versionId": "87cc3913-d257-4e8c-b81b-a9adf8ad0a88",
+      "eventType": "load_ready",
+      "durationMs": 77,
+      "errorCode": null
+    },
+    {
+      "playSessionId": "2987f145-45be-4386-8866-395fed3435f4",
+      "gameId": "4dd57572-612e-48b2-b61d-22689eb5b08b",
+      "versionId": "87cc3913-d257-4e8c-b81b-a9adf8ad0a88",
+      "eventType": "load_start",
+      "durationMs": null,
+      "errorCode": null
+    },
+    {
+      "playSessionId": "4c575e5c-de02-41ad-86ab-d7f96e90f1b3",
+      "gameId": "4dd57572-612e-48b2-b61d-22689eb5b08b",
+      "versionId": "87cc3913-d257-4e8c-b81b-a9adf8ad0a88",
+      "eventType": "load_ready",
+      "durationMs": 40,
+      "errorCode": null
+    },
+    {
+      "playSessionId": "4c575e5c-de02-41ad-86ab-d7f96e90f1b3",
+      "gameId": "4dd57572-612e-48b2-b61d-22689eb5b08b",
+      "versionId": "87cc3913-d257-4e8c-b81b-a9adf8ad0a88",
+      "eventType": "load_start",
+      "durationMs": null,
+      "errorCode": null
+    },
+    {
+      "playSessionId": "58529a8a-607f-49a5-b8e6-ac2b0c1c9f2c",
+      "gameId": "10000000-0000-4000-8000-000000000001",
+      "versionId": "20000000-0000-4000-8000-000000000003",
+      "eventType": "load_ready",
+      "durationMs": 49,
+      "errorCode": null
+    },
+    {
+      "playSessionId": "58529a8a-607f-49a5-b8e6-ac2b0c1c9f2c",
+      "gameId": "10000000-0000-4000-8000-000000000001",
+      "versionId": "20000000-0000-4000-8000-000000000003",
+      "eventType": "load_start",
+      "durationMs": null,
+      "errorCode": null
+    },
+    {
+      "playSessionId": "b6a316b0-1ab3-4d0e-b40a-6cafdbf19922",
+      "gameId": "10000000-0000-4000-8000-000000000001",
+      "versionId": "20000000-0000-4000-8000-000000000003",
+      "eventType": "load_start",
+      "durationMs": null,
+      "errorCode": null
+    },
+    {
+      "playSessionId": "cd56b8a5-c27c-4042-98cf-6c2095ae8ca1",
+      "gameId": "10000000-0000-4000-8000-000000000001",
+      "versionId": "20000000-0000-4000-8000-000000000003",
+      "eventType": "load_error",
+      "durationMs": null,
+      "errorCode": "MANIFEST_UNAVAILABLE"
+    },
+    {
+      "playSessionId": "cd56b8a5-c27c-4042-98cf-6c2095ae8ca1",
+      "gameId": "10000000-0000-4000-8000-000000000001",
+      "versionId": "20000000-0000-4000-8000-000000000003",
+      "eventType": "load_start",
+      "durationMs": null,
+      "errorCode": null
+    }
+  ],
+  "missingManifest": {
+    "runtimeStatus": 404,
+    "errorCode": "MANIFEST_NOT_FOUND",
+    "recovered": true
+  },
+  "rateLimited": true
+}

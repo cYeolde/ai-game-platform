@@ -1,0 +1,160 @@
+{
+  "model": "real Responses",
+  "task": "timed collection",
+  "jobId": "74f27fbd-2939-4205-b1ec-5ae6fb2b1090",
+  "gameId": "068598b9-2e2a-4c9b-bfda-ded9a8dff911",
+  "versionId": "60cdf190-4e66-4d8b-8fd4-960a9120f4bb",
+  "assetId": "3790aab0-9d5d-48c8-9532-c47ac5008559",
+  "title": "彩色货仓",
+  "outcome": "挑战成功\n\n收齐了！\n\n得分 3",
+  "publishedAt": "2026-12-17T08:15:28.578Z",
+  "events": [
+    {
+      "attempt": 1,
+      "agent": "Worker",
+      "step": "checking_input",
+      "type": "claimed",
+      "summary": "Worker 已领取，开始检查任务输入。",
+      "durationMs": null,
+      "at": "2026-12-17T08:14:09.417Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Worker",
+      "step": "checking_input",
+      "type": "completed",
+      "summary": "已从对象存储读取图片并核对校验摘要。",
+      "durationMs": 2,
+      "at": "2026-12-17T08:14:09.422Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Planner",
+      "step": "planning",
+      "type": "started",
+      "summary": "正在结合创意与图片缩略图制定游戏规划。",
+      "durationMs": null,
+      "at": "2026-12-17T08:14:09.423Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Planner",
+      "step": "planning",
+      "type": "completed",
+      "summary": "已保存玩法、胜负条件和图像用途。",
+      "durationMs": 12859,
+      "at": "2026-12-17T08:14:22.309Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Coder",
+      "step": "coding",
+      "type": "started",
+      "summary": "正在根据已保存的规划生成游戏脚本。",
+      "durationMs": null,
+      "at": "2026-12-17T08:14:22.319Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Coder",
+      "step": "coding",
+      "type": "completed",
+      "summary": "已收到完整候选脚本。",
+      "durationMs": 30704,
+      "at": "2026-12-17T08:14:53.040Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Validator",
+      "step": "validating",
+      "type": "rejected",
+      "summary": "脚本未通过校验，本轮记录了 1 条诊断。",
+      "durationMs": null,
+      "at": "2026-12-17T08:14:53.040Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Coder",
+      "step": "repairing",
+      "type": "started",
+      "summary": "正在进行第 1 次代码修复。",
+      "durationMs": null,
+      "at": "2026-12-17T08:14:53.058Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Coder",
+      "step": "repairing",
+      "type": "completed",
+      "summary": "已收到完整候选脚本。",
+      "durationMs": 31441,
+      "at": "2026-12-17T08:15:24.517Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Validator",
+      "step": "validating",
+      "type": "completed",
+      "summary": "游戏脚本通过语法、运行协议和素材引用校验。",
+      "durationMs": null,
+      "at": "2026-12-17T08:15:24.517Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Worker",
+      "step": "packaging",
+      "type": "started",
+      "summary": "正在构建版本运行包。",
+      "durationMs": null,
+      "at": "2026-12-17T08:15:24.528Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Worker",
+      "step": "uploading",
+      "type": "started",
+      "summary": "正在上传运行包并逐项回读校验。",
+      "durationMs": null,
+      "at": "2026-12-17T08:15:24.581Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Worker",
+      "step": "completed",
+      "type": "completed",
+      "summary": "运行包已回读校验并登记版本，可以预览。",
+      "durationMs": 75202,
+      "at": "2026-12-17T08:15:24.621Z"
+    }
+  ],
+  "runtimeRequests": [
+    {
+      "path": "/games/068598b9-2e2a-4c9b-bfda-ded9a8dff911/versions/60cdf190-4e66-4d8b-8fd4-960a9120f4bb/cover.webp",
+      "status": 200
+    },
+    {
+      "path": "/games/068598b9-2e2a-4c9b-bfda-ded9a8dff911/versions/60cdf190-4e66-4d8b-8fd4-960a9120f4bb/manifest.json",
+      "status": 200
+    },
+    {
+      "path": "/games/068598b9-2e2a-4c9b-bfda-ded9a8dff911/versions/60cdf190-4e66-4d8b-8fd4-960a9120f4bb/index.html",
+      "status": 200
+    },
+    {
+      "path": "/games/068598b9-2e2a-4c9b-bfda-ded9a8dff911/versions/60cdf190-4e66-4d8b-8fd4-960a9120f4bb/assets/3790aab0-9d5d-48c8-9532-c47ac5008559.png",
+      "status": 200
+    },
+    {
+      "path": "/games/068598b9-2e2a-4c9b-bfda-ded9a8dff911/versions/60cdf190-4e66-4d8b-8fd4-960a9120f4bb/runtime.css",
+      "status": 200
+    },
+    {
+      "path": "/games/068598b9-2e2a-4c9b-bfda-ded9a8dff911/versions/60cdf190-4e66-4d8b-8fd4-960a9120f4bb/game.js",
+      "status": 200
+    },
+    {
+      "path": "/games/068598b9-2e2a-4c9b-bfda-ded9a8dff911/versions/60cdf190-4e66-4d8b-8fd4-960a9120f4bb/runtime-shell.js",
+      "status": 200
+    }
+  ]
+}

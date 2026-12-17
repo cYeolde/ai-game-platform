@@ -1,48 +1,74 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { manifestSchema, previewPrefix, readPreviewToken, runtimeMessageSchema, versionPrefix } from '../../../packages/contracts/src/play.js';
-import type { RuntimeMessage } from '../../../packages/contracts/src/play.js';
-import { readJson } from './http.js';
+import type { PlayLoadErrorCode, RuntimeMessage } from '../../../packages/contracts/src/play.js';
+import { ApiError, readJson } from './http.js';
+
+type FrameError = 'START_TIMEOUT' | 'RUNTIME_ERROR';
+export class ManifestLoadError extends Error {
+  constructor(readonly code: Exclude<PlayLoadErrorCode, FrameError>) {
+    super(code);
+  }
+}
 
 export async function loadManifest(target: { gameId: string; versionId: string; manifestUrl: string },
   signal: AbortSignal, preview = false) {
   const url = new URL(target.manifestUrl);
   const token = readPreviewToken(url.pathname);
-  if (preview && !token) throw new Error('Invalid preview address');
+  if (preview && !token) throw new ManifestLoadError('MANIFEST_INVALID');
   const prefix = preview && token
     ? previewPrefix(token, target.gameId, target.versionId) : versionPrefix(target.gameId, target.versionId);
   const expected = new URL(prefix + 'manifest.json', url.origin);
   if (!['http:', 'https:'].includes(url.protocol) || url.hostname === location.hostname || url.href !== expected.href) {
-    throw new Error('Unexpected manifest address');
+    throw new ManifestLoadError('MANIFEST_INVALID');
   }
-  const manifest = manifestSchema.parse(await readJson(url.href, signal));
-  if (manifest.gameId !== target.gameId || manifest.versionId !== target.versionId) {
-    throw new Error('Unexpected manifest version');
+  let body: unknown;
+  try {
+    body = await readJson(url.href, signal);
+  } catch (error) {
+    const code = error instanceof ApiError && error.status === 404 ? 'MANIFEST_NOT_FOUND'
+      : error instanceof SyntaxError ? 'MANIFEST_INVALID' : 'MANIFEST_UNAVAILABLE';
+    throw new ManifestLoadError(code);
   }
+  const parsed = manifestSchema.safeParse(body);
+  if (!parsed.success || parsed.data.gameId !== target.gameId || parsed.data.versionId !== target.versionId) {
+    throw new ManifestLoadError('MANIFEST_INVALID');
+  }
+  const manifest = parsed.data;
   return { manifest, entry: new URL(manifest.entry, url), token };
 }
 
-type FrameStatus = { phase: 'loading' | 'ready' | 'failed' }
+type FrameStatus = { phase: 'loading' | 'ready' } | { phase: 'failed'; code: FrameError }
   | { phase: 'ended'; result: Extract<RuntimeMessage, { type: 'game-over' }> };
 
-export function LoadError({ retry }: { retry: () => void }) {
-  return <div className="notice" role="alert"><p>游戏加载失败，请重试。</p><button onClick={retry}>重试</button></div>;
+const errorMessages: Record<PlayLoadErrorCode, string> = {
+  MANIFEST_NOT_FOUND: '游戏文件缺失。',
+  MANIFEST_UNAVAILABLE: '暂时无法读取游戏文件。',
+  MANIFEST_INVALID: '游戏文件与发布版本不一致。',
+  START_TIMEOUT: '游戏启动超时。',
+  RUNTIME_ERROR: '运行中断。',
+};
+
+export function LoadError({ retry, code }: { retry: () => void; code?: PlayLoadErrorCode }) {
+  return <div className="notice" role="alert">
+    <p>游戏加载失败。{code ? errorMessages[code] : '请重试。'}</p><button onClick={retry}>重试</button>
+  </div>;
 }
 
-export function GameFrame({ entry, title, retry, renewRound, onReady, onFailure, onAssetDrawn }: {
-  entry: URL; title: string; retry: () => void; renewRound?: () => void; onReady?: () => void; onFailure?: () => void;
+export function GameFrame({ entry, title, retry, renewRound, onReady, onFailure, onGameOver, onAssetDrawn }: {
+  entry: URL; title: string; retry: () => void; renewRound?: () => void; onReady?: () => void; onFailure?: (code: FrameError) => void; onGameOver?: () => void;
   onAssetDrawn?: () => void;
 }) {
   const [round, setRound] = useState(0);
   return <GameRound key={round} entry={entry} title={title} retry={retry} onReady={onReady} onFailure={onFailure}
-    onAssetDrawn={onAssetDrawn} restart={renewRound ?? (() => setRound(round + 1))} />;
+    onGameOver={onGameOver} onAssetDrawn={onAssetDrawn} restart={renewRound ?? (() => setRound(round + 1))} />;
 }
 
-function GameRound({ entry, title, retry, restart, onReady, onFailure, onAssetDrawn }: {
+function GameRound({ entry, title, retry, restart, onReady, onFailure, onGameOver, onAssetDrawn }: {
   entry: URL;
   title: string;
   retry: () => void;
   restart: () => void;
-  onReady?: () => void; onFailure?: () => void;
+  onReady?: () => void; onFailure?: (code: FrameError) => void; onGameOver?: () => void;
   onAssetDrawn?: () => void;
 }) {
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -53,7 +79,7 @@ function GameRound({ entry, title, retry, restart, onReady, onFailure, onAssetDr
 
   useLayoutEffect(() => {
     const timeout = window.setTimeout(() => {
-      setStatus((current) => current.phase === 'loading' ? { phase: 'failed' } : current);
+      setStatus((current) => current.phase === 'loading' ? { phase: 'failed', code: 'START_TIMEOUT' } : current);
     }, 12_000);
     function receive(event: MessageEvent<unknown>) {
       if (event.origin !== 'null' || !frameRef.current || event.source !== frameRef.current.contentWindow) return;
@@ -66,7 +92,7 @@ function GameRound({ entry, title, retry, restart, onReady, onFailure, onAssetDr
       }
       setStatus((current) => {
         if (data.type === 'runtime-error' && (current.phase === 'loading' || current.phase === 'ready')) {
-          return { phase: 'failed' };
+          return { phase: 'failed', code: 'RUNTIME_ERROR' };
         }
         if (data.type === 'ready' && current.phase === 'loading') return { phase: 'ready' };
         if (data.type === 'game-over' && current.phase === 'ready') return { phase: 'ended', result: data };
@@ -82,10 +108,11 @@ function GameRound({ entry, title, retry, restart, onReady, onFailure, onAssetDr
 
   useEffect(() => {
     if (status.phase === 'ready' || status.phase === 'ended') onReady?.();
-    if (status.phase === 'failed') onFailure?.();
-  }, [onReady, onFailure, status.phase]);
+    if (status.phase === 'failed') onFailure?.(status.code);
+    if (status.phase === 'ended') onGameOver?.();
+  }, [onReady, onFailure, onGameOver, status]);
 
-  if (status.phase === 'failed') return <LoadError retry={retry} />;
+  if (status.phase === 'failed') return <LoadError retry={retry} code={status.code} />;
 
   return <section aria-label="游戏">
     <div className="game-stage">

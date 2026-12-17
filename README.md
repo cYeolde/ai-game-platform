@@ -1,6 +1,6 @@
 # AI 互动游戏平台
 
-AI Agent 工程师面试作业仓库。当前 Demo 可在本地以访客身份从首页打开《星星接力》，在独立运行域加载并游玩。创作者可注册、提交带可选图片的创意，查看 Planner 与 Coder 的生成进度，预览后主动发布游戏。
+AI Agent 工程师面试作业仓库。当前 Demo 可在本地以访客身份从首页打开三个样例，在独立运行域加载并游玩。创作者可注册、提交带可选图片的创意，查看 Planner 与 Coder 的生成进度，预览后主动发布游戏。
 
 - [面试作业](面试作业.md)
 - [项目规格与阶段进度](docs/SPEC.md)
@@ -9,6 +9,7 @@ AI Agent 工程师面试作业仓库。当前 Demo 可在本地以访客身份�
 - [P1 验收证据](docs/evidence/p1/README.md)
 - [P2 验收证据](docs/evidence/p2/README.md)
 - [P3 真实生成、发布与联调证据](docs/evidence/p3/README.md)
+- [P4 样例、Play 事件与恢复验证](docs/evidence/p4/README.md)
 
 ## 本地启动
 
@@ -39,7 +40,17 @@ Compose 默认值可直接用于本地演示。`POSTGRES_*` 配置数据库，`S
 | PostgreSQL、MinIO | Compose 内网 `postgres:5432` 与 `minio:9000` |
 | 初始化 | `init` 执行迁移和样例导入，成功时正常退出，`minio-runtime-access` 随后配置 Runtime 权限 |
 
-打开首页，点击《星星接力》，用方向键或 A / D 移动收集器，也可在画面中拖动。接住 5 颗星星获胜，漏掉 3 颗结束。样例来自 `db/seeds/star-catcher/`，初始化将其上传至私有桶并登记为已发布版本。重复初始化会校验包内容并保留发布时间。已有 P1 样例会自动切换到新版 Shell 所在的版本。
+### 初始化样例
+
+空卷首次启动会自动导入三个已发布游戏。访问首页即可游玩，使用样例无需配置模型凭证。
+
+| 游戏 | 来源与操作 |
+| --- | --- |
+| 星星接力 | 手工样例。用方向键或 A / D 移动收集器，也可在画面中拖动。接住 5 颗星星获胜。 |
+| 礁岸灯塔 | 手工样例。点击画布后用方向键移动，沿通道抵达右下角的灯塔。 |
+| 彩色货仓 | 由 Create 真实生成、带图预览并发布的归档版本。依次点击左、中、右三件货物。首页标注 Create 来源。 [样例来源](docs/evidence/p4/sample-provenance.json) |
+
+`init` 从 `db/seeds/` 导入运行包，写入 MinIO 私有桶并回读，再向 PostgreSQL 写入游戏和版本。重新运行 `docker compose run --rm init` 会核对已有对象并保留发布时间和下架状态。归档样例同时校验每个对象的 SHA-256。
 
 浏览器 Network 中可看到同源 API 返回卡片和版本信息，以及独立运行域返回的 manifest、HTML、Shell 和游戏脚本。运行服务使用对象键记录读取结果。
 
@@ -60,7 +71,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-Playwright 默认连接已启动的 Compose 环境。可用 `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e` 使用本机 Chrome。访客测试的截图和网络记录位于 `test-results/`。
+Playwright 默认连接已启动的 Compose 环境。可用 `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e` 使用本机 Chrome。访客测试的截图和网络记录位于 `test-results/`。验证四类 Play 事件及实际 Runtime 404 的命令见 [P4 验收记录](docs/evidence/p4/README.md)。
 
 Web 采用 React、Vite 和 TypeScript，由 Nginx 提供静态页面及同源 API 代理。API 与 Runtime 使用 Fastify、Zod 和 PostgreSQL，Runtime 通过 AWS S3 SDK 访问 MinIO。Canvas Shell 通过受限绘图接口承载游戏脚本。
 

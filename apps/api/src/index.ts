@@ -8,9 +8,10 @@ import { registerAssets } from './assets.js';
 import { registerAuth } from './auth.js';
 import { registerGameMutations } from './games.js';
 import { registerJobs } from './jobs.js';
+import { registerPlayEvents } from './play-events.js';
 import { RequestError } from './request-errors.js';
 
-const api = Fastify({ logger: true, disableRequestLogging: true });
+const api = Fastify({ logger: true, disableRequestLogging: true, trustProxy: (_address, hop) => hop === 0 });
 const database = connectDatabase();
 const { runtime, web } = getOrigins();
 const storage = connectStorage();
@@ -63,6 +64,7 @@ api.get<{ Params: { slug: string } }>('/api/games/:slug', async (request, reply)
 registerAuth(api, database, web);
 registerJobs(api, database, web);
 registerGameMutations(api, database, web, runtime);
+registerPlayEvents(api, database, web);
 await registerAssets(api, database, storage, web);
 
 api.addHook('onClose', async () => {

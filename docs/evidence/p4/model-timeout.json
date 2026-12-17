@@ -1,0 +1,48 @@
+{
+  "jobId": "27132b68-d12f-4ab1-8dda-5581833728f0",
+  "status": "failed",
+  "result": null,
+  "error": {
+    "code": "MODEL_TIMEOUT",
+    "step": "planning",
+    "message": "等待模型响应超时，请重新提交。"
+  },
+  "events": [
+    {
+      "attempt": 1,
+      "agent": "Worker",
+      "step": "checking_input",
+      "type": "claimed",
+      "summary": "Worker 已领取，开始检查任务输入。",
+      "durationMs": null,
+      "at": "2026-12-17T08:11:23.507Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Worker",
+      "step": "checking_input",
+      "type": "completed",
+      "summary": "已确认任务无需附图。",
+      "durationMs": 1,
+      "at": "2026-12-17T08:11:23.512Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Planner",
+      "step": "planning",
+      "type": "started",
+      "summary": "测试模型替身 · 正在根据创意制定游戏规划。",
+      "durationMs": null,
+      "at": "2026-12-17T08:11:23.516Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Planner",
+      "step": "planning",
+      "type": "failed",
+      "summary": "等待模型响应超时。",
+      "durationMs": 45012,
+      "at": "2026-12-17T08:12:08.524Z"
+    }
+  ]
+}

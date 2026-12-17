@@ -1,0 +1,138 @@
+{
+  "jobId": "0412ec98-017a-4236-ba92-1711efec31b0",
+  "status": "failed",
+  "result": null,
+  "error": {
+    "code": "VALIDATION_FAILED",
+    "step": "validating",
+    "message": "脚本经两次修复仍未通过校验，请重新提交。"
+  },
+  "events": [
+    {
+      "attempt": 1,
+      "agent": "Worker",
+      "step": "checking_input",
+      "type": "claimed",
+      "summary": "Worker 已领取，开始检查任务输入。",
+      "durationMs": null,
+      "at": "2026-12-17T08:11:22.946Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Worker",
+      "step": "checking_input",
+      "type": "completed",
+      "summary": "已确认任务无需附图。",
+      "durationMs": 1,
+      "at": "2026-12-17T08:11:22.951Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Planner",
+      "step": "planning",
+      "type": "started",
+      "summary": "测试模型替身 · 正在根据创意制定游戏规划。",
+      "durationMs": null,
+      "at": "2026-12-17T08:11:22.954Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Planner",
+      "step": "planning",
+      "type": "completed",
+      "summary": "已保存玩法、操作和胜负条件。",
+      "durationMs": 7,
+      "at": "2026-12-17T08:11:22.964Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Coder",
+      "step": "coding",
+      "type": "started",
+      "summary": "正在根据已保存的规划生成游戏脚本。",
+      "durationMs": null,
+      "at": "2026-12-17T08:11:22.966Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Coder",
+      "step": "coding",
+      "type": "completed",
+      "summary": "已收到完整候选脚本。",
+      "durationMs": 3,
+      "at": "2026-12-17T08:11:22.972Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Validator",
+      "step": "validating",
+      "type": "rejected",
+      "summary": "脚本未通过校验，本轮记录了 1 条诊断。",
+      "durationMs": null,
+      "at": "2026-12-17T08:11:22.972Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Coder",
+      "step": "repairing",
+      "type": "started",
+      "summary": "正在进行第 1 次代码修复。",
+      "durationMs": null,
+      "at": "2026-12-17T08:11:22.975Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Coder",
+      "step": "repairing",
+      "type": "completed",
+      "summary": "已收到完整候选脚本。",
+      "durationMs": 3,
+      "at": "2026-12-17T08:11:22.980Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Validator",
+      "step": "validating",
+      "type": "rejected",
+      "summary": "脚本未通过校验，本轮记录了 1 条诊断。",
+      "durationMs": null,
+      "at": "2026-12-17T08:11:22.980Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Coder",
+      "step": "repairing",
+      "type": "started",
+      "summary": "正在进行第 2 次代码修复。",
+      "durationMs": null,
+      "at": "2026-12-17T08:11:22.985Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Coder",
+      "step": "repairing",
+      "type": "completed",
+      "summary": "已收到完整候选脚本。",
+      "durationMs": 3,
+      "at": "2026-12-17T08:11:22.995Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Validator",
+      "step": "validating",
+      "type": "rejected",
+      "summary": "脚本未通过校验，本轮记录了 1 条诊断。",
+      "durationMs": null,
+      "at": "2026-12-17T08:11:22.995Z"
+    },
+    {
+      "attempt": 1,
+      "agent": "Validator",
+      "step": "validating",
+      "type": "failed",
+      "summary": "两次修复后，游戏脚本仍未通过校验。",
+      "durationMs": 50,
+      "at": "2026-12-17T08:11:22.999Z"
+    }
+  ]
+}

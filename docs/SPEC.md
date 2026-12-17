@@ -203,5 +203,5 @@ Node.js 22+ 下，将 `OPENAI_API_KEY`、`OPENAI_BASE_URL` 和 `OPENAI_MODEL` �
 | P1 · Compose 与远端 Play | ☑ Compose 可启动，初始游戏可从 Home 打开<br>☑ 浏览器 Network 证实独立运行域从 MinIO 提供对象 | [真实启动、浏览器请求、MinIO 对象键和可玩截图](evidence/p1/README.md) |
 | P2 · Auth 与任务 | ☑ 注册、会话恢复、退出和页面/API 权限通过<br>☑ 图片上传、任务状态、Worker 进度与重启恢复通过 | [权限、真实任务与租约恢复证据](evidence/p2/README.md) |
 | P3 · 生成与发布 | ☑ 两个 Agent 完成真实生成，Validator 校验与两次修复上限已验证<br>☑ 两种真实生成玩法完成预览、发布与访客游玩 | [P3 真实模型与联调证据](evidence/p3/README.md) |
-| P4 · 验证与样例 | ☐ 空环境有三个可玩样例并标注 Create 来源<br>☐ 四类 Play 事件、错误恢复和安全隔离验收通过 | 测试输出、样例来源与事件记录 |
+| P4 · 验证与样例 | ☑ 空环境有三个可玩样例并标注 Create 来源<br>☑ 四类 Play 事件、错误恢复和安全隔离验收通过 | [测试输出、样例来源与事件记录](evidence/p4/README.md) |
 | P5 · 面试交付 | ☐ 复跑 README，11 项交付齐备<br>☐ 演示视频、Demo 与证据链接均可访问 | 最终验收结果与提交记录 |

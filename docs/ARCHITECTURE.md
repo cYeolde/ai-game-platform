@@ -60,9 +60,12 @@ flowchart LR
 - API 的对象存储身份只负责上传素材。Worker 读取 `uploads/*`，写入和回读 `games/*`。Runtime 只读 `games/*`。Compose 内的服务当前共用数据库角色，应用通过权限查询和数据库约束隔离作者操作。沙箱和静态预算约束脚本执行，浏览器硬 CPU 配额仍属已知问题。
 - [P3 联调记录](evidence/p3/README.md)包含真实 PostgreSQL、MinIO 和浏览器验证。测试专用 Responses 替身仅通过独立 Compose 配置启用，任务事件和 Worker 日志会标识。两种真实模型玩法均完成预览、发布和访客游玩。
 
-## 后续阶段设计
+## P4 · 样例还原与 Play 事件
 
-P4 补齐三个样例与公开 Play 的四类事件。事件通过游戏 ID、版本 ID 与游玩会话 ID 关联，游戏加载失败优先在界面展示。浏览器沙箱与 CSP 约束运行能力，硬 CPU 配额仍是已知限制。
+- `init` 导入两个手工样例与一个真实 Create 归档版本。归档包含原始游戏与版本 ID、原发布时的独立运行包和 SHA-256。空环境用样例作者展示，还原版本用 `archived_source_job_id` 关联脱敏的原任务证据。已有该生成版本的环境保留原作者、生成任务关联和发布状态。
+- 公开 Play 在请求 manifest 前发送 `load_start`，收到可信 Shell 就绪信号后发送 `load_ready` 和实际耗时。加载或运行失败发送带受控错误码的 `load_error`。实际结束发送 `game_over`。每次重开或重试生成新的游玩会话 UUID。预览继续依赖任务和运行日志。
+- `POST /api/play-events` 接受同源访客请求，校验事件字段与当前发布版本。Nginx 覆盖转发的客户端地址，API 对每个客户端每分钟最多接受 120 个请求，每进程最多 6,000 个。限流状态只存在于进程内。
+- PostgreSQL 按游玩会话和事件类型去重。事件表保存会话 ID、游戏及版本 ID、事件类型、服务端时间，以及适用的耗时或错误码。前端异步发送，事件提交失败时界面仍可正常游玩。 [P4 实测](evidence/p4/README.md)
 
 ## Google 与 GitHub OAuth 设计
 

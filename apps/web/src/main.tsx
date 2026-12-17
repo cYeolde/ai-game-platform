@@ -54,7 +54,10 @@ function GameTile({ game }: { game: GameCard }) {
             {new Date(game.publishedAt).toLocaleDateString('zh-CN')}
           </time></p>
           <p>{game.description}</p>
-          <ul className="tags" aria-label="玩法标签">{game.tags.map((tag) => <li key={tag}>{tag}</li>)}</ul>
+          <ul className="tags" aria-label="游戏标签">
+            {game.createSample && <li>由 Create 生成</li>}
+            {game.tags.map((tag) => <li key={tag}>{tag}</li>)}
+          </ul>
         </div>
       </Link>
     </article>

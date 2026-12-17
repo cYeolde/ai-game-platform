@@ -116,7 +116,7 @@ test.describe('P3 Responses fixture', () => {
     }
   });
 
-  test('three rejected candidates exhaust exactly two repairs and produce no version', async ({ request }) => {
+  test('three rejected candidates exhaust exactly two repairs and produce no version', async ({ request }, info) => {
     await register(request);
     const { jobId } = jobAccepted.parse(await (await request.post('/api/jobs', {
       data: { prompt: '[exhaust] 连续生成无效候选的验收用例' },
@@ -127,6 +127,25 @@ test.describe('P3 Responses fixture', () => {
     expect(job.events.filter((event) => event.agent === 'Coder' && event.type === 'completed')).toHaveLength(3);
     expect(job.events.filter((event) => event.step === 'repairing' && event.type === 'started')).toHaveLength(2);
     expect(job.events.some((event) => event.step === 'uploading')).toBe(false);
+    await writeFile(info.outputPath('validator-exhausted.json'), JSON.stringify({
+      jobId, status: job.status, result: job.result, error: job.error, events: job.events,
+    }, null, 2) + '\n');
+  });
+
+  test('planner request exceeds the production deadline and leaves no version', async ({ request }, info) => {
+    test.setTimeout(65_000);
+    await register(request);
+    const { jobId } = jobAccepted.parse(await (await request.post('/api/jobs', {
+      data: { prompt: '[timeout] 测试规划模型长时间未返回' },
+    })).json());
+    const read = async () => jobResponse.parse(await (await request.get('/api/jobs/' + jobId)).json());
+    await expect.poll(read, { timeout: 55_000, intervals: [1000] })
+      .toMatchObject({ status: 'failed', result: null, error: { code: 'MODEL_TIMEOUT', step: 'planning' } });
+    const job = await read();
+    expect(job.events.some((event) => event.agent === 'Coder')).toBe(false);
+    await writeFile(info.outputPath('model-timeout.json'), JSON.stringify({
+      jobId, status: job.status, result: job.result, error: job.error, events: job.events,
+    }, null, 2) + '\n');
   });
 });
 

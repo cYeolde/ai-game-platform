@@ -41,6 +41,7 @@ createServer(async (request, response) => {
     let text;
     if ('prompt' in input) {
       assert.match(payload.instructions, /Planner/);
+      if (input.prompt.includes('[timeout]')) return;
       assert.equal(parts.length, input.asset ? 2 : 1);
       if (input.asset) {
         assert.equal(parts[1].type, 'input_image');

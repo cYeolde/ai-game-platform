@@ -1,0 +1,52 @@
+{
+  "events": [
+    {
+      "playSessionId": "2987f145-45be-4386-8866-395fed3435f4",
+      "gameId": "4dd57572-612e-48b2-b61d-22689eb5b08b",
+      "versionId": "87cc3913-d257-4e8c-b81b-a9adf8ad0a88",
+      "eventType": "load_start"
+    },
+    {
+      "playSessionId": "2987f145-45be-4386-8866-395fed3435f4",
+      "gameId": "4dd57572-612e-48b2-b61d-22689eb5b08b",
+      "versionId": "87cc3913-d257-4e8c-b81b-a9adf8ad0a88",
+      "eventType": "load_ready",
+      "durationMs": 77
+    },
+    {
+      "playSessionId": "2987f145-45be-4386-8866-395fed3435f4",
+      "gameId": "4dd57572-612e-48b2-b61d-22689eb5b08b",
+      "versionId": "87cc3913-d257-4e8c-b81b-a9adf8ad0a88",
+      "eventType": "game_over"
+    },
+    {
+      "playSessionId": "4c575e5c-de02-41ad-86ab-d7f96e90f1b3",
+      "gameId": "4dd57572-612e-48b2-b61d-22689eb5b08b",
+      "versionId": "87cc3913-d257-4e8c-b81b-a9adf8ad0a88",
+      "eventType": "load_start"
+    },
+    {
+      "playSessionId": "4c575e5c-de02-41ad-86ab-d7f96e90f1b3",
+      "gameId": "4dd57572-612e-48b2-b61d-22689eb5b08b",
+      "versionId": "87cc3913-d257-4e8c-b81b-a9adf8ad0a88",
+      "eventType": "load_ready",
+      "durationMs": 40
+    }
+  ],
+  "requests": [
+    "/games/10000000-0000-4000-8000-000000000002/versions/20000000-0000-4000-8000-000000000004/cover.png",
+    "/games/4dd57572-612e-48b2-b61d-22689eb5b08b/versions/87cc3913-d257-4e8c-b81b-a9adf8ad0a88/cover.webp",
+    "/games/10000000-0000-4000-8000-000000000001/versions/20000000-0000-4000-8000-000000000003/cover.png",
+    "/games/4dd57572-612e-48b2-b61d-22689eb5b08b/versions/87cc3913-d257-4e8c-b81b-a9adf8ad0a88/manifest.json",
+    "/games/4dd57572-612e-48b2-b61d-22689eb5b08b/versions/87cc3913-d257-4e8c-b81b-a9adf8ad0a88/index.html",
+    "/games/4dd57572-612e-48b2-b61d-22689eb5b08b/versions/87cc3913-d257-4e8c-b81b-a9adf8ad0a88/assets/060bcb9b-c12f-4ba8-a14a-f2e6e648b5a5.png",
+    "/games/4dd57572-612e-48b2-b61d-22689eb5b08b/versions/87cc3913-d257-4e8c-b81b-a9adf8ad0a88/runtime.css",
+    "/games/4dd57572-612e-48b2-b61d-22689eb5b08b/versions/87cc3913-d257-4e8c-b81b-a9adf8ad0a88/game.js",
+    "/games/4dd57572-612e-48b2-b61d-22689eb5b08b/versions/87cc3913-d257-4e8c-b81b-a9adf8ad0a88/runtime-shell.js",
+    "/games/10000000-0000-4000-8000-000000000002/versions/20000000-0000-4000-8000-000000000004/manifest.json",
+    "/games/10000000-0000-4000-8000-000000000002/versions/20000000-0000-4000-8000-000000000004/index.html",
+    "/games/10000000-0000-4000-8000-000000000002/versions/20000000-0000-4000-8000-000000000004/runtime.css",
+    "/games/10000000-0000-4000-8000-000000000002/versions/20000000-0000-4000-8000-000000000004/game.js",
+    "/games/10000000-0000-4000-8000-000000000002/versions/20000000-0000-4000-8000-000000000004/runtime-shell.js"
+  ]
+}

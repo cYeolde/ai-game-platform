@@ -1,13 +1,27 @@
+import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { CreateBucketCommand, GetObjectCommand, HeadBucketCommand, PutObjectCommand } from '@aws-sdk/client-s3';
-import { manifestSchema, objectContentType, versionPrefix } from '../packages/contracts/src/play.js';
+import { z } from 'zod';
+import type { PoolClient } from 'pg';
+import { gameIdSchema, isPackageFile, manifestSchema, objectContentType, slugSchema, versionPrefix } from '../packages/contracts/src/play.js';
 import { connectDatabase, connectStorage } from '../packages/platform/src/config.js';
 
 const database = connectDatabase();
 const { client, bucket } = connectStorage();
 const migrationFolder = resolve('db/migrations');
-const sampleFolder = resolve('db/seeds/star-catcher');
+const samplesFolder = resolve('db/seeds');
+const sampleSchema = z.strictObject({
+  slug: slugSchema,
+  description: z.string().min(1).max(500),
+  tags: z.array(z.string().min(1).max(40)).min(1).max(6),
+  themeColor: z.string().regex(/^#[a-fA-F0-9]{6}$/).default('#352850'),
+  archive: z.strictObject({
+    jobId: gameIdSchema,
+    publishedAt: z.iso.datetime(),
+    hashes: z.record(z.string(), z.string().regex(/^[a-f0-9]{64}$/)),
+  }).optional(),
+});
 const previousSeedVersionIds = [
   '20000000-0000-4000-8000-000000000001',
   '20000000-0000-4000-8000-000000000002',
@@ -35,38 +49,11 @@ async function migrateAndSeed() {
       console.info(`Applied migration ${filename}`);
     }
 
-    const manifest = manifestSchema.parse(JSON.parse(await readFile(resolve(sampleFolder, 'manifest.json'), 'utf8')));
-    const prefix = versionPrefix(manifest.gameId, manifest.versionId);
     await ensureBucket();
-    for (const path of [manifest.entry, 'runtime-shell.js', 'game.js', 'runtime.css', manifest.cover, 'manifest.json']) {
-      const file = path === 'runtime-shell.js'
-        ? resolve('dist/packages/runtime-shell/src/runtime-shell.js')
-        : resolve(sampleFolder, path);
-      await ensureObject(prefix + path, await readFile(file), objectContentType(path));
+    const samples = await readdir(samplesFolder, { withFileTypes: true });
+    for (const sample of samples.filter((entry) => entry.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))) {
+      await seedSample(connection, resolve(samplesFolder, sample.name));
     }
-    await connection.query('BEGIN');
-    await connection.query(`
-      INSERT INTO users (id, email, display_name)
-      VALUES ('30000000-0000-4000-8000-000000000001', 'arcade@example.invalid', '街机工坊')
-      ON CONFLICT (id) DO NOTHING
-    `);
-    const freshGame = await connection.query(`
-      INSERT INTO games (id, author_id, slug)
-      VALUES ($1, '30000000-0000-4000-8000-000000000001', 'star-catcher')
-      ON CONFLICT (id) DO NOTHING
-    `, [manifest.gameId]);
-    await connection.query(await readFile(resolve(sampleFolder, 'seed.sql'), 'utf8'), [
-      manifest.gameId, manifest.versionId, manifest.title, manifest.instructions,
-      prefix + manifest.cover, prefix + 'manifest.json',
-    ]);
-    await connection.query(`
-      UPDATE games
-         SET published_version_id = $2, published_at = COALESCE(published_at, now())
-       WHERE id = $1 AND ($4 OR published_version_id = ANY($3::uuid[]))
-         AND EXISTS (SELECT 1 FROM game_versions WHERE id = $2 AND game_id = $1 AND status = 'ready')
-    `, [manifest.gameId, manifest.versionId, previousSeedVersionIds, freshGame.rowCount === 1]);
-    await connection.query('COMMIT');
-    console.info(`Verified sample package ${prefix}`);
   } catch (error) {
     await connection.query('ROLLBACK');
     throw error;
@@ -74,6 +61,67 @@ async function migrateAndSeed() {
     await connection.query('SELECT pg_advisory_unlock(4015173)');
     connection.release();
   }
+}
+
+async function seedSample(connection: PoolClient, folder: string) {
+  const sample = sampleSchema.parse(JSON.parse(await readFile(resolve(folder, 'sample.json'), 'utf8')));
+  const manifestBytes = await readFile(resolve(folder, 'manifest.json'));
+  const manifest = manifestSchema.parse(JSON.parse(manifestBytes.toString('utf8')));
+  const prefix = versionPrefix(manifest.gameId, manifest.versionId);
+  const assets = Object.values(manifest.assets);
+  const paths = ['manifest.json', manifest.entry, 'runtime-shell.js', 'game.js', 'runtime.css',
+    manifest.cover, ...assets.map((asset) => asset.path)];
+  if (!paths.every(isPackageFile) || !manifest.cover.startsWith('cover.') ||
+      assets.some((asset) => !asset.path.startsWith('assets/') || objectContentType(asset.path) !== asset.mediaType) ||
+      new Set(paths).size !== paths.length || (sample.archive && Object.keys(sample.archive.hashes).length !== paths.length)) {
+    throw new Error('Invalid sample package file list: ' + prefix);
+  }
+
+  const files = await Promise.all(paths.map(async (path) => {
+    const filename = path === 'runtime-shell.js' && !sample.archive
+      ? resolve('dist/packages/runtime-shell/src/runtime-shell.js')
+      : resolve(folder, path);
+    const bytes = path === 'manifest.json' ? manifestBytes : await readFile(filename);
+    if (sample.archive && createHash('sha256').update(bytes).digest('hex') !== sample.archive.hashes[path]) {
+      throw new Error('Archived sample checksum mismatch: ' + prefix + path);
+    }
+    return { path, bytes };
+  }));
+  for (const { path, bytes } of files) {
+    await ensureObject(prefix + path, bytes, objectContentType(path));
+  }
+
+  await connection.query('BEGIN');
+  await connection.query(`
+    INSERT INTO users (id, email, display_name)
+    VALUES ('30000000-0000-4000-8000-000000000001', 'arcade@example.invalid', '街机工坊')
+    ON CONFLICT (id) DO NOTHING
+  `);
+  const freshGame = await connection.query(`
+    INSERT INTO games (id, author_id, slug)
+    VALUES ($1, '30000000-0000-4000-8000-000000000001', $2)
+    ON CONFLICT (id) DO NOTHING
+  `, [manifest.gameId, sample.slug]);
+  await connection.query(`
+    INSERT INTO game_versions
+      (id, game_id, source, status, title, description, instructions, tags, cover_key, manifest_key,
+       theme_color, archived_source_job_id)
+    VALUES ($1, $2, 'seed', 'ready', $3, $4, $5, $6, $7, $8, $9, $10)
+    ON CONFLICT (id) DO UPDATE SET archived_source_job_id = EXCLUDED.archived_source_job_id
+      WHERE game_versions.game_id = EXCLUDED.game_id
+        AND game_versions.source_job_id = EXCLUDED.archived_source_job_id
+        AND game_versions.archived_source_job_id IS NULL
+  `, [manifest.versionId, manifest.gameId, manifest.title, sample.description, manifest.instructions,
+    sample.tags, prefix + manifest.cover, prefix + 'manifest.json', sample.themeColor, sample.archive?.jobId]);
+  const oldVersions = sample.slug === 'star-catcher' ? previousSeedVersionIds : [];
+  await connection.query(`
+    UPDATE games
+       SET published_version_id = $2, published_at = COALESCE(published_at, $5::timestamptz, now())
+     WHERE id = $1 AND ($4 OR published_version_id = ANY($3::uuid[]))
+       AND EXISTS (SELECT 1 FROM game_versions WHERE id = $2 AND game_id = $1 AND status = 'ready')
+  `, [manifest.gameId, manifest.versionId, oldVersions, freshGame.rowCount === 1, sample.archive?.publishedAt]);
+  await connection.query('COMMIT');
+  console.info(`Verified sample package ${prefix}`);
 }
 
 async function ensureBucket() {
@@ -110,6 +158,8 @@ try {
 } catch (error) {
   console.error('Database or storage initialization failed', {
     name: error instanceof Error ? error.name : 'Unknown',
+    message: error instanceof Error && /^(?:Invalid sample package|Archived sample checksum|Seed object does not match)/.test(error.message)
+      ? error.message : undefined,
     code: error && typeof error === 'object' && 'code' in error ? error.code : undefined,
   });
   process.exitCode = 1;

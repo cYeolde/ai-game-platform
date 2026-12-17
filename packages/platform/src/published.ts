@@ -15,12 +15,14 @@ type PublishedGame = {
   cover_key: string;
   theme_color: string;
   manifest_key: string;
+  create_sample: boolean;
 };
 
 export async function readPublishedGames(database: Pool, slug?: string) {
   const result = await database.query<PublishedGame>(
     `SELECT g.id, v.id AS version_id, g.slug, v.title, v.description, v.instructions,
-            v.tags, u.display_name AS author, g.published_at, v.cover_key, v.manifest_key, v.theme_color
+            v.tags, u.display_name AS author, g.published_at, v.cover_key, v.manifest_key, v.theme_color,
+            v.archived_source_job_id IS NOT NULL AS create_sample
        FROM games g
        JOIN game_versions v ON v.game_id = g.id AND v.id = g.published_version_id
        JOIN users u ON u.id = g.author_id
@@ -44,6 +46,7 @@ export function toGameCard(game: PublishedGame, runtimeOrigin: string): GameCard
     publishedAt: game.published_at.toISOString(),
     themeColor: game.theme_color,
     coverUrl: new URL(game.cover_key, runtimeOrigin).href,
+    ...(game.create_sample ? { createSample: true } : {}),
   };
 }
 

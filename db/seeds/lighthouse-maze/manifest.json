@@ -1,0 +1,10 @@
+{
+  "protocolVersion": 1,
+  "gameId": "10000000-0000-4000-8000-000000000002",
+  "versionId": "20000000-0000-4000-8000-000000000004",
+  "entry": "index.html",
+  "title": "礁岸灯塔",
+  "instructions": "点击画布后用方向键移动。在 45 秒内绕过礁石，从左上角抵达右下角的灯塔。",
+  "cover": "cover.png",
+  "assets": {}
+}
