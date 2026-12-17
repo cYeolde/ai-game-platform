@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { gameDetailSchema } from '../../../packages/contracts/src/play.js';
 import type { PlayEvent, PlayLoadErrorCode } from '../../../packages/contracts/src/play.js';
 import type { z } from 'zod';
@@ -34,6 +34,7 @@ export function Play({ slug, nextSlug, loadNext, session }: {
   session: PlayerSession;
 }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const nextRequest = useRef<AbortController | null>(null);
   const [nextStatus, setNextStatus] = useState<'loading' | 'end' | 'failed'>();
   useEffect(() => () => nextRequest.current?.abort(), []);
@@ -89,6 +90,8 @@ export function Play({ slug, nextSlug, loadNext, session }: {
     setAttempt((current) => current + 1);
   }
 
+  const remixPath = load.phase === 'loaded' ? `/studio/remix/${load.game.slug}` : '';
+
   return (
     <main className="container play-page page-enter">
       <div className="play-topbar">
@@ -107,7 +110,24 @@ export function Play({ slug, nextSlug, loadNext, session }: {
 
         {(load.phase === 'loaded' || nextSlug || loadNext) && (
           <aside className="play-dock" aria-label="游玩互动栏">
-            {load.phase === 'loaded' && <PlayInteractions key={load.game.id} gameId={load.game.id} session={session} />}
+            {load.phase === 'loaded' && (
+              <PlayInteractions key={load.game.id} gameId={load.game.id} likeCount={load.game.likeCount} session={session} />
+            )}
+            {load.phase === 'loaded' && (
+              session.userId === null ? (
+                <Link className="action secondary dock-action" to="/login"
+                  state={{ from: remixPath, fromDiscover: location.state?.fromDiscover === true }}
+                  aria-label="登录后 Remix 二创">
+                  <span className="dock-icon" aria-hidden="true">✦</span>
+                  <span>Remix</span>
+                </Link>
+              ) : (
+                <Link className="action secondary dock-action" to={remixPath} aria-label="基于此作品 Remix 二创">
+                  <span className="dock-icon" aria-hidden="true">✦</span>
+                  <span>Remix</span>
+                </Link>
+              )
+            )}
             {nextSlug && (
               <Link className="action secondary dock-action" to={`/play/${nextSlug}`} state={{ fromDiscover: true }}>
                 <span className="dock-icon" aria-hidden="true">↓</span>
@@ -133,6 +153,13 @@ export function Play({ slug, nextSlug, loadNext, session }: {
           {load.phase === 'loaded' && (
             <div className="play-badges">
               <span className="author-pill">{load.game.author}</span>
+              <span className="stat-pill" aria-label={`游玩 ${load.game.playCount} 次`}>▶ {load.game.playCount} 次游玩</span>
+              {load.game.remixedFrom && (
+                <span className="remix-origin-pill">
+                  改编自 <Link to={`/play/${load.game.remixedFrom.slug}`}>{load.game.remixedFrom.title}</Link>
+                  {' · '}{load.game.remixedFrom.author}
+                </span>
+              )}
               <ul className="tags" aria-label="游戏标签">
                 {load.game.createSample && <li>AI 生成</li>}
                 {load.game.tags.map((tag) => <li key={tag}>{tag}</li>)}
@@ -154,10 +181,10 @@ export function Play({ slug, nextSlug, loadNext, session }: {
   );
 }
 
-function PlayInteractions({ gameId, session }: { gameId: string; session: PlayerSession }) {
+function PlayInteractions({ gameId, likeCount, session }: { gameId: string; likeCount: number; session: PlayerSession }) {
   const state = useInteractions(gameId, session);
   return <>
-    <InteractionButtons key={session.userId ?? 'guest'} gameId={gameId} session={session}
+    <InteractionButtons key={session.userId ?? 'guest'} gameId={gameId} likeCount={likeCount} session={session}
       state={state.values?.[gameId]} change={state.change} dock />
     {state.error && <div role="alert" className="dock-status"><p>{state.error}</p><button onClick={state.retry}>重试互动状态</button></div>}
   </>;

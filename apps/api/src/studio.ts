@@ -145,6 +145,7 @@ export function registerStudio(api: FastifyInstance, database: Pool, web: string
          WHERE v.game_id = $1 AND (
            EXISTS (SELECT 1 FROM generation_jobs j WHERE j.base_version_id = v.id AND j.game_id <> $1)
            OR EXISTS (SELECT 1 FROM game_versions child WHERE child.parent_version_id = v.id AND child.game_id <> $1)
+           OR EXISTS (SELECT 1 FROM games child_g WHERE child_g.remixed_from_version_id = v.id AND child_g.id <> $1)
          )
          LIMIT 1
       `, [gameId]);

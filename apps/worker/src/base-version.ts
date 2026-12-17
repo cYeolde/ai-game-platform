@@ -16,7 +16,8 @@ export async function readBaseVersion(database: Pool, storage: Storage, job: Cla
     SELECT v.* FROM game_versions v JOIN games g ON g.id = v.game_id
      WHERE v.id = $1 AND v.status = 'ready'
        AND (($2 = 'iterate' AND g.id = $3 AND g.author_id = $4)
-         OR ($2 = 'remix' AND (g.author_id = $4 OR g.published_version_id IS NOT NULL)))
+         OR ($2 = 'remix' AND (g.author_id = $4 OR g.published_version_id = v.id
+           OR (g.published_version_id IS NOT NULL AND v.superseded_at IS NOT NULL))))
   `, [job.base_version_id, job.mode, job.game_id, job.user_id]);
   if (!version) throw invalidBase();
   const prefix = versionPrefix(version.game_id, version.id);

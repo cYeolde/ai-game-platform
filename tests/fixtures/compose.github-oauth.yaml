@@ -1,0 +1,18 @@
+services:
+  github-oauth-fixture:
+    image: ${P3_FIXTURE_SERVICES_IMAGE:-game-platform-services:local}
+    command: ["node", "/app/github-oauth-fixture.mjs"]
+    ports:
+      - "127.0.0.1:${OAUTH_STUB_PORT:-58888}:8088"
+    volumes:
+      - ./tests/fixtures/github-oauth.mjs:/app/github-oauth-fixture.mjs:ro
+  api:
+    environment:
+      GITHUB_CLIENT_ID: test-github-client
+      GITHUB_CLIENT_SECRET: test-github-secret
+      GITHUB_OAUTH_AUTHORIZE_URL: http://127.0.0.1:${OAUTH_STUB_PORT:-58888}/authorize
+      GITHUB_OAUTH_TOKEN_URL: http://github-oauth-fixture:8088/access_token
+      GITHUB_API_BASE_URL: http://github-oauth-fixture:8088
+    depends_on:
+      github-oauth-fixture:
+        condition: service_started

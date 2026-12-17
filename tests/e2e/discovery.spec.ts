@@ -129,3 +129,56 @@ test('guest signs in from Play, sets private interactions and removes a bookmark
   await expect(like).toHaveAttribute('aria-pressed', 'false');
   expect((await page.request.delete(endpoint + '/like')).status()).toBe(204);
 });
+
+test('discover supports server-side search, wildcard escaping, tag filtering and live play/like stats', async ({ page }) => {
+  const baseline = gamePage.parse(await (await page.request.get('/api/discover')).json());
+  expect(baseline.availableTags?.length).toBeGreaterThan(0);
+  const star = baseline.items.find((item) => item.slug === 'star-catcher')!;
+  expect(star).toBeDefined();
+  const initialPlays = star.playCount;
+  const initialLikes = star.likeCount;
+
+  // Wildcard characters must be treated literally and not match all records.
+  const wildcard = gamePage.parse(await (await page.request.get('/api/discover?q=%25_')).json());
+  expect(wildcard.items).toEqual([]);
+  expect((await page.request.get('/api/discover?q=' + 'a'.repeat(61))).status()).toBe(400);
+
+  await page.goto('/discover');
+  const searchBox = page.getByRole('searchbox', { name: '搜索游戏' });
+  await searchBox.fill('灯塔');
+  await page.getByRole('button', { name: '搜索', exact: true }).click();
+  await expect(page.getByRole('link', { name: /礁岸灯塔/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /星星接力/ })).toHaveCount(0);
+
+  await page.getByRole('button', { name: '清空', exact: true }).click();
+  await expect(page.getByRole('link', { name: /星星接力/ })).toBeVisible();
+
+  // Visit Play to emit load_ready, then verify playCount increments by 1.
+  const readyEvent = page.waitForResponse((res) => res.url().endsWith('/api/play-events') && res.status() === 204
+    && (res.request().postData() ?? '').includes('"load_ready"'));
+  await page.getByRole('link', { name: /星星接力/ }).click();
+  await expect(page).toHaveURL(/\/play\/star-catcher$/);
+  await readyEvent;
+
+  const afterPlay = await (await page.request.get('/api/games/star-catcher')).json() as { playCount: number; likeCount: number };
+  expect(afterPlay.playCount).toBe(initialPlays + 1);
+
+  // Register and like the game, verifying live count update and persistence after reload.
+  expect((await page.request.post('/api/auth/register', { data: {
+    email: randomUUID() + '@example.test', password: randomUUID(), displayName: '统计玩家',
+  } })).status()).toBe(201);
+  await page.reload();
+  await expect(page.getByLabel(`游玩 ${initialPlays + 1} 次`)).toBeVisible();
+  const likeBtn = page.getByRole('button', { name: /点赞/ });
+  await expect(likeBtn).toContainText(String(initialLikes));
+  await likeBtn.click();
+  await expect(likeBtn).toHaveAttribute('aria-pressed', 'true');
+  await expect(likeBtn).toContainText(String(initialLikes + 1));
+
+  await page.reload();
+  await expect(likeBtn).toHaveAttribute('aria-pressed', 'true');
+  await expect(likeBtn).toContainText(String(initialLikes + 1));
+  await likeBtn.click();
+  await expect(likeBtn).toHaveAttribute('aria-pressed', 'false');
+  await expect(likeBtn).toContainText(String(initialLikes));
+});

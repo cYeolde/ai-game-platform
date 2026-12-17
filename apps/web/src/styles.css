@@ -2661,3 +2661,233 @@ button.history-more-btn {
   padding: 5px 13px;
   font-size: 12px;
 }
+
+/* =========================================================
+   Discover Search, Stats, Remix Workspace & Account Settings
+   ========================================================= */
+.discover-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+.discover-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 260px;
+  max-width: 420px;
+}
+.discover-search input[type='search'] {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--edge-strong);
+  background: var(--glass-bg-strong);
+  color: var(--ink);
+  font-size: 13px;
+}
+.discover-search input[type='search']:focus {
+  outline: none;
+  border-color: rgba(79, 70, 229, 0.45);
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.12);
+}
+.search-submit-btn, .search-clear-btn {
+  min-height: 36px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.card-stats-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.card-play-count {
+  font-weight: 500;
+  color: var(--ink-soft);
+}
+.interaction-count {
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+.stat-pill, .remix-origin-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: rgba(17, 24, 39, 0.055);
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+.remix-origin-pill {
+  background: rgba(79, 70, 229, 0.09);
+  color: #3730A3;
+}
+.remix-origin-pill a, .card-drawer-remix a {
+  color: #4338CA;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.card-drawer-remix {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(79, 70, 229, 0.07);
+  color: #3730A3;
+  font-size: 12px;
+}
+
+.remix-page {
+  padding-top: 20px;
+  padding-bottom: 48px;
+}
+.remix-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 360px) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.remix-source-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.remix-source-cover {
+  aspect-ratio: 16 / 10;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+.remix-source-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.remix-source-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.remix-source-body h1 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.3;
+}
+.remix-source-desc, .remix-source-guide p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-soft);
+  line-height: 1.55;
+}
+.remix-source-guide {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(248, 250, 252, 0.85);
+  border: 1px solid var(--edge);
+  font-size: 12.5px;
+}
+.remix-source-guide strong {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.remix-asset-policy {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--edge);
+  background: rgba(255, 255, 255, 0.65);
+}
+.remix-asset-policy legend {
+  padding: 0 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+.policy-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+}
+.policy-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.account-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  align-items: start;
+}
+.account-info-card h2, .account-oauth-card h2 {
+  margin: 0 0 14px;
+  font-size: 16px;
+}
+.account-meta-list {
+  margin: 0;
+  display: grid;
+  gap: 12px;
+}
+.account-meta-list div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--edge);
+  font-size: 13.5px;
+}
+.account-meta-list dt {
+  color: var(--muted);
+}
+.account-meta-list dd {
+  margin: 0;
+  font-weight: 500;
+  text-align: right;
+  word-break: break-all;
+}
+.account-success {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(16, 185, 129, 0.12);
+  color: #065F46;
+  font-size: 13px;
+}
+.oauth-bound-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.oauth-bound-summary {
+  margin: 0;
+  font-size: 13.5px;
+}
+.oauth-action-form {
+  margin-top: 8px;
+}
+
+@media (max-width: 900px) {
+  .remix-layout, .account-settings-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

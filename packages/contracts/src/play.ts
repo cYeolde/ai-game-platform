@@ -57,6 +57,13 @@ export const manifestSchema = z.strictObject({
 });
 export type GameManifest = z.infer<typeof manifestSchema>;
 
+export const remixedFromSchema = z.strictObject({
+  slug: slugSchema,
+  title: z.string(),
+  author: z.string(),
+});
+export type RemixedFrom = z.infer<typeof remixedFromSchema>;
+
 export const gameCardSchema = z.strictObject({
   id: gameIdSchema,
   versionId: gameIdSchema,
@@ -69,6 +76,9 @@ export const gameCardSchema = z.strictObject({
   themeColor: themeColorSchema,
   coverUrl: z.url({ protocol: /^https?$/ }),
   createSample: z.literal(true).optional(),
+  playCount: z.int().nonnegative(),
+  likeCount: z.int().nonnegative(),
+  remixedFrom: remixedFromSchema.optional(),
 });
 export type GameCard = z.infer<typeof gameCardSchema>;
 

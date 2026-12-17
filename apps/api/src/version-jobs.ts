@@ -84,7 +84,10 @@ export async function submitVersionJob(database: Pool, userId: string, key: stri
       if (!current.rowCount) throw draftConflict();
     }
     if (fresh) {
-      await connection.query('INSERT INTO games (id, author_id, slug) VALUES ($1, $2, $3)', [gameId, userId, 'game-' + gameId]);
+      await connection.query(
+        'INSERT INTO games (id, author_id, slug, remixed_from_version_id) VALUES ($1, $2, $3, $4)',
+        [gameId, userId, 'game-' + gameId, baseId],
+      );
       await connection.query('INSERT INTO game_drafts (game_id, user_id, prompt, asset_id) VALUES ($1, $2, $3, $4)',
         [gameId, userId, instruction, assetId]);
     }

@@ -22,6 +22,67 @@ export const sessionResponse = z.object({
   user: z.object({ id: z.uuid(), email: z.string(), displayName: z.string() }).nullable(),
 });
 
+const safeReturnPathPattern = /^\/(?:discover|play\/[a-z0-9]+(?:-[a-z0-9]+)*|me\/(?:bookmarks|account)|create|studio(?:\/works|\/drafts\/[0-9a-fA-F-]{36}|\/remix\/[a-z0-9]+(?:-[a-z0-9]+)*)?)?(?:\?[a-zA-Z0-9_=&%+.-]{0,240})?$/;
+
+export function sanitizeReturnPath(candidate: unknown, fallback = '/studio') {
+  if (typeof candidate !== 'string') return fallback;
+  if (!candidate.startsWith('/') || candidate.startsWith('//') || candidate.includes('\\')) return fallback;
+  return safeReturnPathPattern.test(candidate) ? candidate : fallback;
+}
+
+export const oauthProviderSchema = z.enum(['github', 'google']);
+export type OAuthProvider = z.infer<typeof oauthProviderSchema>;
+
+export const oauthProvidersResponse = z.strictObject({
+  github: z.strictObject({ enabled: z.boolean() }),
+  google: z.strictObject({ enabled: z.boolean() }),
+});
+export type OAuthProviders = z.infer<typeof oauthProvidersResponse>;
+
+export const oauthAccountSchema = z.strictObject({
+  provider: oauthProviderSchema,
+  providerLogin: z.string().nullable(),
+  providerEmail: z.string().nullable(),
+  connectedAt: z.iso.datetime(),
+});
+
+export const accountResponse = z.strictObject({
+  user: z.strictObject({
+    id: z.uuid(),
+    email: z.string(),
+    displayName: z.string(),
+    hasPassword: z.boolean(),
+  }),
+  oauthAccounts: z.array(oauthAccountSchema),
+  providers: oauthProvidersResponse,
+});
+export type AccountInfo = z.infer<typeof accountResponse>;
+
+export const oauthLinkStartInput = z.strictObject({
+  password: z.string().min(1).max(128).refine(validText),
+});
+export const oauthLinkStartResponse = z.strictObject({
+  authorizeUrl: z.url({ protocol: /^https?$/ }),
+});
+export const oauthUnlinkInput = z.strictObject({
+  password: z.string().max(128).refine(validText).optional(),
+});
+
+const oauthErrorMessages: Readonly<Record<string, string>> = {
+  OAUTH_NOT_CONFIGURED: '当前环境尚未配置 GitHub OAuth，请联系维护者或使用邮箱登录。',
+  OAUTH_CANCELLED: '已取消 GitHub 授权，可随时重试。',
+  OAUTH_STATE_INVALID: '授权状态已过期或失效，请重新发起 GitHub 登录。',
+  OAUTH_PROVIDER_ERROR: '暂时无法完成 GitHub 身份校验，请稍后重试。',
+  OAUTH_EMAIL_UNVERIFIED: '请在 GitHub 账号中设置并验证主邮箱后再试。',
+  EMAIL_EXISTS_LINK_REQUIRED: '该邮箱已注册本地账号，请先使用邮箱密码登录，再前往「账号设置」绑定 GitHub。',
+  OAUTH_ALREADY_BOUND: '该 GitHub 账号已绑定其他业务账号。',
+  PROVIDER_ALREADY_LINKED: '当前账号已绑定 GitHub，请先解绑后再更换。',
+};
+
+export function oauthErrorMessage(code: string) {
+  return oauthErrorMessages[code] ?? '第三方授权失败，请重试。';
+}
+
 export const jobInput = z.object({ prompt: z.string().trim().min(1).max(4000).refine(validText), assetId: z.uuid().optional() }).strict();
 export const assetResponse = z.object({ assetId: z.uuid() });
 export const jobAccepted = z.object({ jobId: z.uuid(), gameId: z.uuid().optional() });

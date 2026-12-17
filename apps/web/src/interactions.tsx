@@ -42,26 +42,40 @@ export function useInteractions(ids: string, { userId, onSessionExpired }: Playe
   };
 }
 
-export function InteractionButtons({ gameId, session, state, change, onSignIn, dock = false }: {
+export function InteractionButtons({ gameId, session, state, change, onSignIn, dock = false, likeCount }: {
   gameId: string;
   session: PlayerSession;
   state?: InteractionState;
   change: (state: InteractionState) => void;
   onSignIn?: () => void;
   dock?: boolean;
+  likeCount?: number;
 }) {
   const location = useLocation();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  const [likeDelta, setLikeDelta] = useState<{ base: number; delta: number }>();
+
+  const displayedLikes = likeCount === undefined
+    ? undefined
+    : Math.max(0, likeCount + (likeDelta?.base === likeCount ? likeDelta.delta : 0));
 
   async function toggle(kind: InteractionKind) {
     if (!state || pending) return;
     const field = kind === 'like' ? 'liked' : 'bookmarked';
+    const nextValue = !state[field];
     setPending(true);
     setError('');
     try {
       await requestApi('/api/games/' + gameId + '/' + kind, { method: state[field] ? 'DELETE' : 'PUT' });
-      change({ ...state, [field]: !state[field] });
+      change({ ...state, [field]: nextValue });
+      if (kind === 'like' && likeCount !== undefined) {
+        const diff = nextValue ? 1 : -1;
+        setLikeDelta((current) => ({
+          base: likeCount,
+          delta: (current?.base === likeCount ? current.delta : 0) + diff,
+        }));
+      }
     } catch (failure) {
       if (failure instanceof ApiError && failure.status === 401) session.onSessionExpired();
       else setError(displayError(failure));
@@ -75,6 +89,7 @@ export function InteractionButtons({ gameId, session, state, change, onSignIn, d
     return <div className="interaction-actions">
       <Link className="action secondary" to="/login" state={signIn} onClick={onSignIn} aria-label="登录后点赞">
         <span className={dock ? 'dock-icon' : undefined} aria-hidden="true">♡</span> 点赞
+        {displayedLikes !== undefined && <span className="interaction-count">{displayedLikes}</span>}
       </Link>
       <Link className="action secondary" to="/login" state={signIn} onClick={onSignIn} aria-label="登录后收藏">
         <span className={dock ? 'dock-icon' : undefined} aria-hidden="true">☆</span> 收藏
@@ -86,6 +101,7 @@ export function InteractionButtons({ gameId, session, state, change, onSignIn, d
     <button className="secondary like-btn" type="button" disabled={pending} aria-pressed={state.liked}
       onClick={() => void toggle('like')}>
       <span className={dock ? 'dock-icon' : undefined} aria-hidden="true">{state.liked ? '♥' : '♡'}</span> 点赞
+      {displayedLikes !== undefined && <span className="interaction-count">{displayedLikes}</span>}
     </button>
     <button className="secondary bookmark-btn" type="button" disabled={pending} aria-pressed={state.bookmarked}
       onClick={() => void toggle('bookmark')}>

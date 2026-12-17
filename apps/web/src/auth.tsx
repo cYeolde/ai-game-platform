@@ -1,8 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { sessionResponse } from '../../../packages/contracts/src/create.js';
-import type { SessionUser } from '../../../packages/contracts/src/create.js';
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  oauthErrorMessage,
+  oauthProvidersResponse,
+  sanitizeReturnPath,
+  sessionResponse,
+} from '../../../packages/contracts/src/create.js';
+import type { OAuthProviders, SessionUser } from '../../../packages/contracts/src/create.js';
 import { displayError, jsonPost, requestApi } from './http.js';
 
 export function AuthForm({ register, user, sessionError, onSession }: {
@@ -14,12 +19,32 @@ export function AuthForm({ register, user, sessionError, onSession }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [oauthTip, setOauthTip] = useState('');
+  const [providers, setProviders] = useState<OAuthProviders>({ github: { enabled: false }, google: { enabled: false } });
   const navigate = useNavigate();
   const location = useLocation();
-  const to = typeof location.state?.from === 'string'
-    && /^\/(?:discover|play\/[a-z0-9]+(?:-[a-z0-9]+)*|me\/bookmarks|create|studio(?:\/works|\/drafts\/[0-9a-f-]{36})?)?(?:\?|$)/i.test(location.state.from)
-    ? location.state.from : '/studio';
+  const [searchParams, setSearchParams] = useSearchParams();
+  const to = sanitizeReturnPath(location.state?.from, '/studio');
   const returnState = to.startsWith('/play/') && location.state?.fromDiscover === true ? { fromDiscover: true } : undefined;
+
+  useEffect(() => {
+    const oauthError = searchParams.get('oauthError');
+    if (oauthError) {
+      setError(oauthErrorMessage(oauthError));
+      const next = new URLSearchParams(searchParams);
+      next.delete('oauthError');
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void requestApi('/api/auth/providers', { signal: controller.signal })
+      .then((body) => {
+        if (!controller.signal.aborted) setProviders(oauthProvidersResponse.parse(body));
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -38,6 +63,15 @@ export function AuthForm({ register, user, sessionError, onSession }: {
     } finally {
       setBusy(false);
     }
+  }
+
+  function startGithubOAuth() {
+    if (!providers.github.enabled) {
+      setOauthTip('GitHub OAuth 尚未配置服务端凭证（GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET），请先配置或使用邮箱登录。');
+      return;
+    }
+    const query = new URLSearchParams({ from: to });
+    window.location.assign('/api/auth/oauth/github?' + query);
   }
 
   if (user === undefined && !sessionError) {
@@ -66,9 +100,10 @@ export function AuthForm({ register, user, sessionError, onSession }: {
         <div className="auth-divider">第三方账号</div>
         <div className="oauth-row">
           <button type="button" className="secondary oauth-btn"
-            onClick={() => setOauthTip('Google OAuth 接入方案已纳入系统设计文档，当前请使用邮箱登录或注册。')}>Google</button>
-          <button type="button" className="secondary oauth-btn"
-            onClick={() => setOauthTip('GitHub OAuth 接入方案已纳入系统设计文档，当前请使用邮箱登录或注册。')}>GitHub</button>
+            onClick={() => setOauthTip('Google OAuth 接入方案已纳入系统设计文档，当前请使用 GitHub 或邮箱登录。')}>Google</button>
+          <button type="button" className="secondary oauth-btn" onClick={startGithubOAuth}>
+            {providers.github.enabled ? '使用 GitHub 继续' : 'GitHub'}
+          </button>
         </div>
         {oauthTip && <p className="oauth-note" role="status">{oauthTip}</p>}
       </section>

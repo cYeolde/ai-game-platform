@@ -1,14 +1,14 @@
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { loginInput, registerInput } from '../../../packages/contracts/src/create.js';
 import type { SessionUser } from '../../../packages/contracts/src/create.js';
 import { RequestError } from './request-errors.js';
 
 const derive = promisify(scrypt);
 const cookieName = 'game_session';
-const sessionSeconds = 7 * 24 * 60 * 60;
+export const sessionSeconds = 7 * 24 * 60 * 60;
 const dummyPasswordHash = '0'.repeat(32) + ':' + '0'.repeat(128);
 
 export function sessionTokenHash(request: FastifyRequest) {
@@ -16,13 +16,41 @@ export function sessionTokenHash(request: FastifyRequest) {
   return cookie?.[1] ? hashToken(cookie[1]) : null;
 }
 
-function hashToken(token: string) {
+export function hashToken(token: string) {
   return createHash('sha256').update(token).digest('hex');
 }
 
 async function passwordHash(password: string, salt = randomBytes(16).toString('hex')) {
   const key = await derive(password, salt, 64) as Buffer;
   return salt + ':' + key.toString('hex');
+}
+
+export async function verifyPassword(password: string, storedHash: string | null) {
+  const stored = storedHash ?? dummyPasswordHash;
+  const salt = stored.split(':')[0];
+  const derived = await passwordHash(password, salt);
+  return Boolean(storedHash) && derived.length === stored.length
+    && timingSafeEqual(Buffer.from(derived), Buffer.from(stored));
+}
+
+export function formatSessionCookie(webOrigin: string, token: string, maxAge: number) {
+  const secure = webOrigin.startsWith('https:') ? '; Secure' : '';
+  return `${cookieName}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure}`;
+}
+
+export async function issueSessionCookie(
+  queryable: Pool | PoolClient,
+  webOrigin: string,
+  userId: string,
+  previousHash: string | null,
+) {
+  const token = randomBytes(32).toString('hex');
+  await queryable.query(`
+    WITH revoked AS (DELETE FROM sessions WHERE token_hash = $4)
+    INSERT INTO sessions (token_hash, user_id, expires_at)
+    VALUES ($1, $2, now() + $3 * interval '1 second')
+  `, [hashToken(token), userId, sessionSeconds, previousHash]);
+  return formatSessionCookie(webOrigin, token, sessionSeconds);
 }
 
 async function readSession(database: Pool, tokenHash: string | null) {
@@ -51,19 +79,7 @@ export function protectMutation(request: FastifyRequest, webOrigin: string) {
 }
 
 export function registerAuth(api: FastifyInstance, database: Pool, webOrigin: string) {
-  const secure = webOrigin.startsWith('https:') ? '; Secure' : '';
-  const cookie = (token: string, maxAge: number) =>
-    `${cookieName}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure}`;
-
-  async function createSession(userId: string, previous: string | null) {
-    const token = randomBytes(32).toString('hex');
-    await database.query(`
-      WITH revoked AS (DELETE FROM sessions WHERE token_hash = $4)
-      INSERT INTO sessions (token_hash, user_id, expires_at)
-      VALUES ($1, $2, now() + $3 * interval '1 second')
-    `, [hashToken(token), userId, sessionSeconds, previous]);
-    return cookie(token, sessionSeconds);
-  }
+  const cookie = (token: string, maxAge: number) => formatSessionCookie(webOrigin, token, maxAge);
 
   api.post('/api/auth/register', { bodyLimit: 8192 }, async (request, reply) => {
     protectMutation(request, webOrigin);
@@ -100,14 +116,12 @@ export function registerAuth(api: FastifyInstance, database: Pool, webOrigin: st
       SELECT id, email, display_name AS "displayName", password_hash FROM users WHERE email = $1
     `, [input.data.email]);
     const account = rows[0];
-    const stored = account?.password_hash ?? dummyPasswordHash;
-    const derived = await passwordHash(input.data.password, stored.split(':')[0]);
-    if (!timingSafeEqual(Buffer.from(derived), Buffer.from(stored)) || !account?.password_hash) {
+    if (!(await verifyPassword(input.data.password, account?.password_hash ?? null)) || !account) {
       throw new RequestError(401, 'INVALID_CREDENTIALS', '邮箱或密码不正确。');
     }
     const user = { id: account.id, email: account.email, displayName: account.displayName };
     return reply.header('Cache-Control', 'no-store')
-      .header('Set-Cookie', await createSession(user.id, sessionTokenHash(request))).send({ user });
+      .header('Set-Cookie', await issueSessionCookie(database, webOrigin, user.id, sessionTokenHash(request))).send({ user });
   });
 
   api.get('/api/auth/session', async (request, reply) => {
