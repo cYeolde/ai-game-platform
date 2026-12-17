@@ -174,12 +174,12 @@ export function Create({ onSessionExpired, initialDraft }: { onSessionExpired: (
     const instruction = String(body.get('instruction') ?? '').trim();
     if (!instruction) return;
     const image = body.get('image');
+    const policy = String(body.get('assetPolicy') ?? 'inherit');
     setSubmitting(true);
     setSubmitError('');
     try {
       const attempt = iterationSubmission.current ??= { key: crypto.randomUUID() };
-      if (image instanceof File && image.name) {
-        if (body.has('removeAsset')) throw new ApiError(400, '请选择替换或移除附图。');
+      if (policy === 'replace' && image instanceof File && image.name) {
         if (image.size > maxImageBytes) throw new ApiError(413, '图片不能超过 5 MiB。');
         if (!attempt.assetId) {
           const upload = new FormData();
@@ -188,7 +188,7 @@ export function Create({ onSessionExpired, initialDraft }: { onSessionExpired: (
         }
       }
       const asset = attempt.assetId ? { policy: 'replace', assetId: attempt.assetId }
-        : { policy: body.has('removeAsset') ? 'remove' : 'inherit' };
+        : { policy: policy === 'remove' ? 'remove' : 'inherit' };
       const request = jsonPost({ mode: 'iterate', gameId, baseVersionId: selectedVersion.versionId, instruction, asset });
       const headers = new Headers(request.headers);
       headers.set('Idempotency-Key', attempt.key);
@@ -402,7 +402,15 @@ export function Create({ onSessionExpired, initialDraft }: { onSessionExpired: (
           {history.jobs && versions && history.jobs.items.length > 0 && <StudioHistory jobs={history.jobs} versions={versions}
             jobId={jobId} selectJob={selectJob} more={() => void history.more('jobs')} />}
           {canIterate && <div onChange={() => { iterationSubmission.current = null; }}>
-            <IterationComposer versionNumber={selectedVersion.versionNumber} busy={busy} submit={submitIteration} />
+            <IterationComposer
+              versionId={selectedVersion.versionId}
+              versionNumber={selectedVersion.versionNumber}
+              baseHasAsset={selectedVersion.hasAsset}
+              baseAssetId={selectedVersion.assetId}
+              busy={busy}
+              submit={submitIteration}
+              onAssetChange={() => { iterationSubmission.current = null; }}
+            />
           </div>}
           {!showInitialForm && submitError && <p className="form-error" role="alert">{submitError}</p>}
           {history.error && <div className="notice" role="alert"><p>{history.error}</p><button onClick={history.reload}>重试读取</button></div>}

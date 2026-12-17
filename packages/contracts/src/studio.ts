@@ -42,6 +42,8 @@ export const versionHistory = z.object({
     versionId: z.uuid(), versionNumber: z.int().positive(), parentVersionId: z.uuid().nullable(),
     sourceJobId: z.uuid().nullable(), status: z.enum(['ready', 'revoked']), title: z.string(),
     design: designSchema.nullable(), changeSummary: z.string().nullable(), createdAt: z.iso.datetime(),
+    hasAsset: z.boolean().default(false),
+    assetId: z.uuid().nullable().default(null),
   })),
   nextCursor: z.string().nullable(),
   publishedVersionId: z.uuid().nullable(),

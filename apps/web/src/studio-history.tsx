@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { jobHistory, versionHistory } from '../../../packages/contracts/src/studio.js';
 import { ApiError, displayError, requestApi } from './http.js';
 import { ImageUploadField } from './image-upload.js';
+import type { SelectedImageFile } from './image-upload.js';
 
 export type Versions = ReturnType<typeof versionHistory.parse>;
 type Jobs = ReturnType<typeof jobHistory.parse>;
@@ -99,9 +100,109 @@ export function StudioHistory({ jobs, versions, jobId, selectJob, more }: {
   </section>;
 }
 
-export function IterationComposer({ versionNumber, busy, submit }: {
-  versionNumber: number; busy: boolean;
+function IterationAssetSlot({ versionNumber, baseHasAsset, baseAssetId, busy, onAssetChange }: {
+  versionNumber: number;
+  baseHasAsset: boolean;
+  baseAssetId: string | null;
+  busy: boolean;
+  onAssetChange?: () => void;
+}) {
+  const slotRef = useRef<HTMLDivElement>(null);
+  const [selectedFile, setSelectedFile] = useState<SelectedImageFile | null>(null);
+  const [removed, setRemoved] = useState(false);
+
+  useEffect(() => () => {
+    if (selectedFile) URL.revokeObjectURL(selectedFile.url);
+  }, [selectedFile]);
+
+  useEffect(() => {
+    const form = slotRef.current?.closest('form');
+    if (!form) return;
+    function handleReset() {
+      setSelectedFile((current) => {
+        if (current) URL.revokeObjectURL(current.url);
+        return null;
+      });
+      setRemoved(false);
+    }
+    form.addEventListener('reset', handleReset);
+    return () => form.removeEventListener('reset', handleReset);
+  }, []);
+
+  function handleFileChange(file: File | undefined) {
+    setSelectedFile((current) => {
+      if (current) URL.revokeObjectURL(current.url);
+      return file ? { name: file.name, size: file.size, url: URL.createObjectURL(file) } : null;
+    });
+    if (file) setRemoved(false);
+    onAssetChange?.();
+  }
+
+  function handleRemoveInherited() {
+    if (busy) return;
+    setRemoved(true);
+    onAssetChange?.();
+  }
+
+  function handleRestoreInherited() {
+    if (busy) return;
+    setRemoved(false);
+    onAssetChange?.();
+  }
+
+  const policy = selectedFile ? 'replace' : baseHasAsset && removed ? 'remove' : 'inherit';
+  const label = baseHasAsset ? '本版附图' : '添加附图';
+  const hint = selectedFile
+    ? (baseHasAsset ? `将替换 v${versionNumber} 附图` : '将加入下一版')
+    : baseHasAsset
+      ? (removed ? '下一版不使用附图' : `沿用自 v${versionNumber}`)
+      : '可选 · 最大 5 MiB';
+
+  const inherited = baseHasAsset && !removed && !selectedFile ? {
+    url: baseAssetId ? '/api/assets/' + baseAssetId : undefined,
+    title: `沿用 v${versionNumber} 附图`,
+    subtitle: '保持不变，可拖入新图替换或点击右侧移除',
+    badge: '当前沿用',
+    removeLabel: `移除 v${versionNumber} 附图`,
+    onRemove: handleRemoveInherited,
+  } : null;
+
+  return (
+    <div ref={slotRef} className="iteration-asset-slot">
+      <input type="hidden" name="assetPolicy" value={policy} />
+      <ImageUploadField
+        id="iteration-image"
+        label={label}
+        hint={hint}
+        hintAccent={Boolean(selectedFile)}
+        selectedNote={baseHasAsset ? `将替换 v${versionNumber} 附图` : '将加入下一版'}
+        accept="image/png,image/jpeg,image/webp"
+        disabled={busy}
+        file={selectedFile}
+        inherited={inherited}
+        clearLabel={baseHasAsset ? `撤销新图，恢复 v${versionNumber} 附图` : '移除已选图片'}
+        onFileChange={handleFileChange}
+      />
+      {baseHasAsset && removed && !selectedFile && (
+        <div className="asset-removed-bar" role="status">
+          <span>已移除 v{versionNumber} 附图，下一版将不使用图片</span>
+          <button type="button" className="asset-restore-btn" disabled={busy} onClick={handleRestoreInherited}>
+            恢复 v{versionNumber} 附图
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function IterationComposer({ versionId, versionNumber, baseHasAsset, baseAssetId, busy, submit, onAssetChange }: {
+  versionId: string;
+  versionNumber: number;
+  baseHasAsset: boolean;
+  baseAssetId: string | null;
+  busy: boolean;
   submit: (event: FormEvent<HTMLFormElement>) => void;
+  onAssetChange?: () => void;
 }) {
   return <form className="glass-card creator-form composer" onSubmit={submit}>
     <div className="form-field">
@@ -112,16 +213,14 @@ export function IterationComposer({ versionNumber, busy, submit }: {
       <textarea required id="iteration-instruction" name="instruction" maxLength={4000} rows={4} disabled={busy}
         placeholder={'基于 v' + versionNumber + ' 描述要修改的玩法、难度或画面效果'} />
     </div>
-    <ImageUploadField
-      id="iteration-image"
-      label="替换附图"
-      hint="可选 · 最大 5 MiB"
-      accept="image/png,image/jpeg,image/webp"
-      disabled={busy}
+    <IterationAssetSlot
+      key={versionId}
+      versionNumber={versionNumber}
+      baseHasAsset={baseHasAsset}
+      baseAssetId={baseAssetId}
+      busy={busy}
+      onAssetChange={onAssetChange}
     />
-    <label className="remove-asset">
-      <input type="checkbox" name="removeAsset" disabled={busy} />移除基版附图
-    </label>
     <div className="form-actions">
       <button disabled={busy}>{busy ? '生成中…' : '生成下一版'}</button>
     </div>
