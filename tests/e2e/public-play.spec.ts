@@ -16,7 +16,7 @@ test('visitor loads the MinIO package, catches a star, restarts, and exits', asy
     }
   });
 
-  const list = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/games');
+  const list = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/discover');
   await page.goto('/');
   expect((await list).status()).toBe(200);
   const card = page.getByRole('link', { name: new RegExp(gameTitle) });

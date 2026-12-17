@@ -1,6 +1,6 @@
 # AI 互动游戏平台
 
-AI Agent 工程师面试作业仓库。当前 Demo 可在本地以访客身份从首页打开三个样例，在独立运行域加载并游玩。创作者可注册、提交带可选图片的创意，查看 Planner 与 Coder 的生成进度，预览后主动发布游戏。
+访客从发现页浏览游戏并在独立运行域游玩。登录后可点赞和收藏。创作者可保存带图草稿、从作品管理继续创作，查看 Planner 与 Coder 的生成进度，预览后主动发布。
 
 - [面试作业](面试作业.md)
 - [项目规格与阶段进度](docs/SPEC.md)
@@ -10,6 +10,7 @@ AI Agent 工程师面试作业仓库。当前 Demo 可在本地以访客身份�
 - [P2 验收证据](docs/evidence/p2/README.md)
 - [P3 真实生成、发布与联调证据](docs/evidence/p3/README.md)
 - [P4 样例、Play 事件与恢复验证](docs/evidence/p4/README.md)
+- [产品迭代验收](docs/evidence/ui-refresh/README.md)
 
 ## 本地启动
 
@@ -75,7 +76,9 @@ Playwright 默认连接已启动的 Compose 环境。可用 `PLAYWRIGHT_CHANNEL=
 
 Web 采用 React、Vite 和 TypeScript，由 Nginx 提供静态页面及同源 API 代理。API 与 Runtime 使用 Fastify、Zod 和 PostgreSQL，Runtime 通过 AWS S3 SDK 访问 MinIO。Canvas Shell 通过受限绘图接口承载游戏脚本。
 
-打开 [Create](http://localhost:5173/create)，注册后输入游戏创意，可附一张最大 5 MiB 的 PNG、JPEG 或 WebP 图片。提交后可刷新当前任务地址查看留存的状态和日志。Worker 会从私有桶读回图片并核对摘要。Planner 接收创意、素材元信息和最长边 768 像素的 WebP 缩略图。Coder 根据规划和素材 ID 编写游戏脚本。游戏就绪后，从 Create 打开预览并实际操作，再发布到 Home。公开游戏包包含实际使用的图片。
+在创作者中心输入创意，可附一张最大 5 MiB 的 PNG、JPEG 或 WebP 图片。可直接生成，也可先保存草稿，再从作品管理继续。页面保留任务深链供刷新恢复。Worker 从私有桶读回图片并核对摘要，Planner 读取校验后的缩略图，Coder 根据规划生成脚本。游戏就绪后先预览，再主动发布到发现页。公开游戏包包含实际使用的图片。 [创作者中心](http://localhost:5173/studio) · [作品管理](http://localhost:5173/studio/works)
+
+在发现页或游玩页可以点赞和收藏。账号导航中的「我的收藏」可打开或移除收藏作品。 [发现页](http://localhost:5173/) · [我的收藏](http://localhost:5173/me/bookmarks)
 
 维护者可按明确的游戏和版本 ID 撤销已就绪的草稿或已发布包。撤下原因会存入版本记录。
 

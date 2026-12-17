@@ -1,7 +1,10 @@
 import { z } from 'zod';
 import { RequestError } from './request-errors.js';
 
-const cursorData = z.strictObject({ at: z.iso.datetime(), id: z.uuid() });
+const cursorData = z.strictObject({
+  at: z.iso.datetime().refine((value) => !value.startsWith('0000-')),
+  id: z.uuid(),
+});
 export type PageCursor = z.infer<typeof cursorData>;
 export const pageQuery = z.object({
   cursor: z.string().max(200).regex(/^[A-Za-z0-9_-]+$/).optional(),

@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { gameDetailSchema } from '../../../packages/contracts/src/play.js';
 import type { PlayEvent, PlayLoadErrorCode } from '../../../packages/contracts/src/play.js';
 import type { z } from 'zod';
 import { GameFrame, LoadError, ManifestLoadError, loadManifest } from './game-frame.js';
+import { InteractionButtons, useInteractions } from './interactions.js';
+import type { PlayerSession } from './interactions.js';
 import { jsonPost, readJson } from './http.js';
 
 type GameDetail = z.infer<typeof gameDetailSchema>;
@@ -25,7 +27,34 @@ function trackRound(game: GameDetail) {
   };
 }
 
-export function Play({ slug, nextSlug }: { slug: string; nextSlug?: string }) {
+export function Play({ slug, nextSlug, loadNext, session }: {
+  slug: string;
+  nextSlug?: string;
+  loadNext?: (signal: AbortSignal) => Promise<string | undefined>;
+  session: PlayerSession;
+}) {
+  const navigate = useNavigate();
+  const nextRequest = useRef<AbortController | null>(null);
+  const [nextStatus, setNextStatus] = useState<'loading' | 'end' | 'failed'>();
+  useEffect(() => () => nextRequest.current?.abort(), []);
+
+  async function advance() {
+    if (!loadNext || nextRequest.current) return;
+    const controller = new AbortController();
+    nextRequest.current = controller;
+    setNextStatus('loading');
+    try {
+      const slug = await loadNext(controller.signal);
+      if (controller.signal.aborted) return;
+      if (slug) navigate('/play/' + slug, { state: { fromDiscover: true } });
+      else setNextStatus('end');
+    } catch {
+      if (!controller.signal.aborted) setNextStatus('failed');
+    } finally {
+      nextRequest.current = null;
+    }
+  }
+
   const [attempt, setAttempt] = useState(0);
   const [load, setLoad] = useState<GameLoad>({ phase: 'loading' });
 
@@ -73,16 +102,31 @@ export function Play({ slug, nextSlug }: { slug: string; nextSlug?: string }) {
             onFailure={(errorCode) => load.report({ eventType: 'load_error', errorCode })}
             onGameOver={() => load.report({ eventType: 'game_over' })} />}
         </div>
-        {(load.phase === 'loaded' || nextSlug) && <aside className="play-guide" aria-label="游玩指南">
+        {(load.phase === 'loaded' || nextSlug || loadNext) && <aside className="play-guide" aria-label="游玩指南">
           {load.phase === 'loaded' && <>
             <h2>怎么玩</h2>
             <p className="instructions">{load.game.instructions}</p>
+            <PlayInteractions key={load.game.id} gameId={load.game.id} session={session} />
           </>}
           {nextSlug && <Link className="action secondary" to={`/play/${nextSlug}`} state={{ fromDiscover: true }}>
             下一款 <span aria-hidden="true">→</span>
           </Link>}
+          {!nextSlug && loadNext && nextStatus !== 'end' && <button className="secondary" disabled={nextStatus === 'loading'}
+            onClick={() => void advance()}>{nextStatus === 'loading' ? '正在加载…' : '下一款 →'}</button>}
+          {nextStatus === 'end' && <p className="meta" role="status">已浏览全部作品。</p>}
+          {nextStatus === 'failed' && <p className="form-error" role="alert">暂时无法加载下一款，请重试。</p>}
         </aside>}
       </div>
     </main>
   );
+}
+
+
+function PlayInteractions({ gameId, session }: { gameId: string; session: PlayerSession }) {
+  const state = useInteractions(gameId, session);
+  return <>
+    <InteractionButtons key={session.userId ?? 'guest'} gameId={gameId} session={session}
+      state={state.values?.[gameId]} change={state.change} />
+    {state.error && <div role="alert"><p>{state.error}</p><button onClick={state.retry}>重试互动状态</button></div>}
+  </>;
 }

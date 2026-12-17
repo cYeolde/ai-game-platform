@@ -224,7 +224,7 @@ Node.js 22+ 下，将 `OPENAI_API_KEY`、`OPENAI_BASE_URL` 和 `OPENAI_MODEL` �
 | `/studio/works` | 草稿与已发布作品列表，提供继续编辑或打开公开作品 | 二 |
 | `/me/bookmarks` | 收藏游戏列表，仅展示当前公开可玩的作品 | 三 |
 
-### 数据与接口计划
+### 数据与接口
 
 | 数据变更 | 字段与约束 |
 | --- | --- |
@@ -255,4 +255,4 @@ Node.js 22+ 下，将 `OPENAI_API_KEY`、`OPENAI_BASE_URL` 和 `OPENAI_MODEL` �
 
 每阶段执行 `AGENTS.md` 中的 npm、Compose、Playwright 和 Git 检查，保存实际验证结果。
 
-第一阶段的回归条件和实测记录见[页面重构验收](evidence/ui-refresh/README.md)。
+各阶段实测记录见[产品迭代验收](evidence/ui-refresh/README.md)。

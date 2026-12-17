@@ -16,8 +16,9 @@ export function AuthForm({ register, user, sessionError, onSession }: {
   const navigate = useNavigate();
   const location = useLocation();
   const to = typeof location.state?.from === 'string'
-    && /^\/(?:create|studio(?:\/works|\/drafts\/[0-9a-f-]{36})?)(?:\?|$)/i.test(location.state.from)
+    && /^\/(?:play\/[a-z0-9]+(?:-[a-z0-9]+)*|me\/bookmarks|create|studio(?:\/works|\/drafts\/[0-9a-f-]{36})?)?(?:\?|$)/i.test(location.state.from)
     ? location.state.from : '/studio';
+  const returnState = to.startsWith('/play/') && location.state?.fromDiscover === true ? { fromDiscover: true } : undefined;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -30,7 +31,7 @@ export function AuthForm({ register, user, sessionError, onSession }: {
       const { user } = sessionResponse.parse(response);
       if (!user) throw new Error('Session missing');
       onSession(user);
-      navigate(to, { replace: true });
+      navigate(to, { replace: true, state: returnState });
     } catch (error) {
       setError(displayError(error));
     } finally {
@@ -41,7 +42,7 @@ export function AuthForm({ register, user, sessionError, onSession }: {
   if (user === undefined && !sessionError) {
     return <main className="container"><p role="status">正在恢复会话…</p></main>;
   }
-  if (user) return <Navigate to={to} replace />;
+  if (user) return <Navigate to={to} state={returnState} replace />;
   const title = register ? '注册' : '登录';
   return (
     <main className="container account-layout">

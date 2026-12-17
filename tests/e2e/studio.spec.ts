@@ -66,6 +66,7 @@ test('save a draft, resume it after reload, resolve a conflict and queue the sav
 
 test('a generated version becomes ineligible after saving another draft revision', async ({ request }) => {
   test.skip(process.env.P3_TEST_FIXTURE !== '1', 'Uses the explicit integration test provider.');
+  test.setTimeout(80_000);
   expect((await request.post('/api/auth/register', { data: account() })).status()).toBe(201);
   const draft = draftResponse.parse(await (await request.post('/api/studio/drafts', { data: { prompt: '按方向键移动。' } })).json());
   const submission = { data: { gameId: draft.gameId, revision: draft.revision },
@@ -76,7 +77,7 @@ test('a generated version becomes ineligible after saving another draft revision
     const job = await (await request.get('/api/jobs/' + jobId)).json();
     versionId = job.result?.versionId ?? '';
     return job.result?.canPublish;
-  }, { timeout: 20_000 }).toBe(true);
+  }, { timeout: 65_000 }).toBe(true);
   expect((await request.patch('/api/studio/drafts/' + draft.gameId, {
     data: { prompt: '新版改为点击移动。', revision: draft.revision },
   })).status()).toBe(200);

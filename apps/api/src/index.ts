@@ -10,6 +10,7 @@ import { registerGameMutations } from './games.js';
 import { registerJobs } from './jobs.js';
 import { registerPlayEvents } from './play-events.js';
 import { registerStudio } from './studio.js';
+import { registerDiscovery } from './discovery.js';
 import { RequestError } from './request-errors.js';
 
 const api = Fastify({ logger: true, disableRequestLogging: true, trustProxy: (_address, hop) => hop === 0 });
@@ -65,6 +66,7 @@ api.get<{ Params: { slug: string } }>('/api/games/:slug', async (request, reply)
 registerAuth(api, database, web);
 registerJobs(api, database, web);
 registerStudio(api, database, web);
+registerDiscovery(api, database, web, runtime);
 registerGameMutations(api, database, web, runtime);
 registerPlayEvents(api, database, web);
 await registerAssets(api, database, storage, web);

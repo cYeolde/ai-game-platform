@@ -67,6 +67,26 @@ flowchart LR
 - `POST /api/play-events` 接受同源访客请求，校验事件字段与当前发布版本。Nginx 覆盖转发的客户端地址，API 对每个客户端每分钟最多接受 120 个请求，每进程最多 6,000 个。限流状态只存在于进程内。
 - PostgreSQL 按游玩会话和事件类型去重。事件表保存会话 ID、游戏及版本 ID、事件类型、服务端时间，以及适用的耗时或错误码。前端异步发送，事件提交失败时界面仍可正常游玩。 [P4 实测](evidence/p4/README.md)
 
+## 产品迭代 · 草稿、发现与互动
+
+```mermaid
+flowchart LR
+  Studio["创作者中心 / 作品管理"] -->|"草稿修订 / 生成 / 发布"| API["同源 API"]
+  Discover["发现 / 游玩 / 我的收藏"] -->|"游标分页 / 点赞 / 收藏"| API
+  API --> PG[("PostgreSQL · 草稿 / 任务 / 发布 / 互动")]
+  Worker["Worker"] -->|"读取任务快照并提交版本"| PG
+  Worker -->|"校验后打包"| S3[("MinIO 私有桶")]
+  Studio -->|"短期预览地址"| Runtime["独立 Runtime"]
+  Discover -->|"公开版本地址"| Runtime
+  Runtime -->|"核对版本授权"| PG
+  Runtime -->|"读取包"| S3
+```
+
+- `/studio/drafts/:gameId` 按作者恢复草稿。生成任务保存提交时的创意、素材 ID 与修订号，后续草稿修改不影响在跑的任务。草稿保存、按修订生成和发布持同一游戏行锁，冲突返回 `409`，界面可读取最新修订并保留当前编辑。旧未发布任务回填草稿，兼容旧任务链接与提交形状。
+- `/studio/works` 仅查询当前作者。草稿按更新时间分页，已发布按发布时间分页。首次发布要求当前草稿修订、同一作者会话的有效预览确认及就绪版本。
+- `GET /api/discover` 和 `GET /api/me/bookmarks` 按微秒时间戳和游戏 UUID 做键集分页。发现按发布时间，收藏按收藏时间。公开列表、详情、互动读取和 Runtime 共享已就绪发布状态，Runtime 额外核验版本对象键。
+- 点赞、收藏使用 `(user_id, game_id)` 唯一键，`PUT` 与 `DELETE` 幂等。写操作验证同源请求、会话和作品可见性，并与撤下操作按游戏行锁排序。互动与收藏查询仅返回本人状态。撤下后接口过滤该作品，数据库可保留已有互动记录。 [验收记录](evidence/ui-refresh/README.md)
+
 ## Google 与 GitHub OAuth 设计
 
 OAuth 接入尚处于设计阶段。登录页分别走 `/api/auth/oauth/google` 与 `/api/auth/oauth/github`。服务端为每次发起生成单次、短期有效的 `state` 和 PKCE S256 材料，绑定当前浏览器，并保存受限的返回页。Google OIDC 请求同时带 nonce。回调先验证并消费 state，再在服务端用授权码和 verifier 换取身份，客户端只收到业务会话 Cookie。

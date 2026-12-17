@@ -2,7 +2,7 @@ import type { Pool } from 'pg';
 import type { GameCard } from '../../contracts/src/play.js';
 import { versionPrefix } from '../../contracts/src/play.js';
 
-type PublishedGame = {
+export type PublishedGame = {
   id: string;
   version_id: string;
   slug: string;
@@ -18,15 +18,19 @@ type PublishedGame = {
   create_sample: boolean;
 };
 
+export const publishedGameColumns = `g.id, v.id AS version_id, g.slug, v.title, v.description, v.instructions,
+  v.tags, u.display_name AS author, g.published_at, v.cover_key, v.manifest_key, v.theme_color,
+  v.archived_source_job_id IS NOT NULL AS create_sample`;
+export const publishedGameJoins = `FROM games g
+  JOIN game_versions v ON v.game_id = g.id AND v.id = g.published_version_id
+  JOIN users u ON u.id = g.author_id`;
+export const publicVersion = "v.status = 'ready' AND g.published_at IS NOT NULL";
+
 export async function readPublishedGames(database: Pool, slug?: string) {
   const result = await database.query<PublishedGame>(
-    `SELECT g.id, v.id AS version_id, g.slug, v.title, v.description, v.instructions,
-            v.tags, u.display_name AS author, g.published_at, v.cover_key, v.manifest_key, v.theme_color,
-            v.archived_source_job_id IS NOT NULL AS create_sample
-       FROM games g
-       JOIN game_versions v ON v.game_id = g.id AND v.id = g.published_version_id
-       JOIN users u ON u.id = g.author_id
-      WHERE v.status = 'ready' AND g.published_at IS NOT NULL
+    `SELECT ${publishedGameColumns}
+       ${publishedGameJoins}
+      WHERE ${publicVersion}
         AND ($1::text IS NULL OR g.slug = $1)
       ORDER BY g.published_at DESC, g.id`,
     [slug ?? null],
@@ -55,8 +59,7 @@ export async function isPublishedVersion(database: Pool, gameId: string, version
     `SELECT 1
        FROM games g
        JOIN game_versions v ON v.game_id = g.id AND v.id = g.published_version_id
-      WHERE g.id = $1 AND v.id = $2 AND v.status = 'ready'
-        AND g.published_at IS NOT NULL AND v.manifest_key = $3`,
+      WHERE g.id = $1 AND v.id = $2 AND ${publicVersion} AND v.manifest_key = $3`,
     [gameId, versionId, `${versionPrefix(gameId, versionId)}manifest.json`],
   );
   return result.rowCount === 1;
