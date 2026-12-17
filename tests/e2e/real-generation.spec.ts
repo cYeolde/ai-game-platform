@@ -118,7 +118,7 @@ test.describe('P3 real Responses', () => {
           const { pathname } = new URL(result.url());
           if (pathname.startsWith(prefix)) hits.push({ path: pathname, status: result.status() });
         });
-        await visitor.goto(web);
+        await visitor.goto(new URL('/discover', web).href);
         await visitor.locator('a[href="/play/' + published.slug + '"]').click();
         await expect(visitor.getByText('游戏已就绪')).toBeVisible();
         await playWinningRound(visitor, imageGame);

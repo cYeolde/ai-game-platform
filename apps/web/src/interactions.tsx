@@ -42,12 +42,13 @@ export function useInteractions(ids: string, { userId, onSessionExpired }: Playe
   };
 }
 
-export function InteractionButtons({ gameId, session, state, change, onSignIn }: {
+export function InteractionButtons({ gameId, session, state, change, onSignIn, dock = false }: {
   gameId: string;
   session: PlayerSession;
   state?: InteractionState;
   change: (state: InteractionState) => void;
   onSignIn?: () => void;
+  dock?: boolean;
 }) {
   const location = useLocation();
   const [pending, setPending] = useState(false);
@@ -72,16 +73,24 @@ export function InteractionButtons({ gameId, session, state, change, onSignIn }:
   const signIn = { from: location.pathname + location.search, fromDiscover: location.state?.fromDiscover === true };
   if (session.userId === null) {
     return <div className="interaction-actions">
-      <Link className="action secondary" to="/login" state={signIn} onClick={onSignIn} aria-label="登录后点赞">♡ 点赞</Link>
-      <Link className="action secondary" to="/login" state={signIn} onClick={onSignIn} aria-label="登录后收藏">☆ 收藏</Link>
+      <Link className="action secondary" to="/login" state={signIn} onClick={onSignIn} aria-label="登录后点赞">
+        <span className={dock ? 'dock-icon' : undefined} aria-hidden="true">♡</span> 点赞
+      </Link>
+      <Link className="action secondary" to="/login" state={signIn} onClick={onSignIn} aria-label="登录后收藏">
+        <span className={dock ? 'dock-icon' : undefined} aria-hidden="true">☆</span> 收藏
+      </Link>
     </div>;
   }
   if (!state) return <div className="interaction-placeholder" aria-hidden="true" />;
   return <div className="interaction-actions">
-    <button className="secondary" type="button" disabled={pending} aria-pressed={state.liked}
-      onClick={() => void toggle('like')}><span aria-hidden="true">{state.liked ? '♥' : '♡'}</span> 点赞</button>
-    <button className="secondary" type="button" disabled={pending} aria-pressed={state.bookmarked}
-      onClick={() => void toggle('bookmark')}><span aria-hidden="true">{state.bookmarked ? '★' : '☆'}</span> 收藏</button>
+    <button className="secondary like-btn" type="button" disabled={pending} aria-pressed={state.liked}
+      onClick={() => void toggle('like')}>
+      <span className={dock ? 'dock-icon' : undefined} aria-hidden="true">{state.liked ? '♥' : '♡'}</span> 点赞
+    </button>
+    <button className="secondary bookmark-btn" type="button" disabled={pending} aria-pressed={state.bookmarked}
+      onClick={() => void toggle('bookmark')}>
+      <span className={dock ? 'dock-icon' : undefined} aria-hidden="true">{state.bookmarked ? '★' : '☆'}</span> 收藏
+    </button>
     {error && <p className="form-error" role="alert">{error}</p>}
   </div>;
 }

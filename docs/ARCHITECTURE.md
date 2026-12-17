@@ -4,7 +4,7 @@
 
 ```mermaid
 flowchart LR
-  Browser["浏览器 · Home / Play"] --> Web["Web · Nginx"]
+  Browser["浏览器 · 欢迎页 / 发现 / Play"] --> Web["Web · Nginx"]
   Web -->|同源 /api| API["API · Fastify"]
   API --> DB[("PostgreSQL")]
   Browser -->|manifest / sandbox iframe| Runtime["Runtime · 独立运行域"]
@@ -20,7 +20,7 @@ flowchart LR
 - 初始化以 PostgreSQL advisory lock 串行执行。版本化 SQL 与迁移记录在同一事务提交。样例对象写入后从 S3 回读并比较字节，随后在数据库事务登记版本和发布指针。重跑时复用同一版本与发布时间，发现同键内容差异时报告初始化失败。
 - 版本包前缀为 `games/{gameId}/versions/{versionId}/`。样例包含 manifest、HTML、Shell、CSS、游戏脚本和封面。Runtime 校验 ID、发布状态、路径和 MIME，经 S3 SDK 读取对象。本地初始化为 Runtime 单独配置存储身份，允许读取样例桶下的 `games/*` 并列举该桶。列举权限让 MinIO 对缺失对象返回明确的 `NoSuchKey`。切换 S3 兼容端点时沿用相同对象键，权限由提供方配置。
 - Web 从 API 得到 manifest 地址，校验独立主机、版本及包入口，再加载沙箱 iframe。Runtime 对 manifest 仅开放已配置 Web 来源的跨域读取。HTML 使用默认拒绝的 CSP，开放该版本的两份脚本与 CSS，禁止连接和表单提交，并将嵌入来源限定为 Web。Runtime 将已配置的 Web origin 写入响应 HTML 的 meta 元素，Shell 以该来源为消息目标。页面给 iframe 加 `sandbox="allow-scripts"`，同时检查消息来源窗口、沙箱来源、会话值和消息结构。
-- Shell 管理 Canvas、键盘与指针输入、时间步和绘图。它向 Play 通知就绪、失败和游戏结束。Play 对加载设超时，提供重试、重开和返回首页。Runtime 日志记录成功、缺失或读取失败的对象键，请求与证据可按版本路径关联。
+- Shell 管理 Canvas、键盘与指针输入、时间步和绘图。它向 Play 通知就绪、失败和游戏结束。Play 对加载设超时，提供重试、重开和返回发现广场。Runtime 日志记录成功、缺失或读取失败的对象键，请求与证据可按版本路径关联。
 
 ## P2 · 账号与任务
 
@@ -72,7 +72,7 @@ flowchart LR
 ```mermaid
 flowchart LR
   Studio["创作者中心 / 作品管理"] -->|"草稿修订 / 生成 / 发布"| API["同源 API"]
-  Discover["发现 / 游玩 / 我的收藏"] -->|"游标分页 / 点赞 / 收藏"| API
+  Discover["欢迎页 / 发现 / 游玩 / 我的收藏"] -->|"真实封面 / 游标分页 / 点赞 / 收藏"| API
   API --> PG[("PostgreSQL · 草稿 / 任务 / 发布 / 互动")]
   Worker["Worker"] -->|"读取任务快照并提交版本"| PG
   Worker -->|"校验后打包"| S3[("MinIO 私有桶")]
@@ -84,12 +84,15 @@ flowchart LR
 
 - `/studio/drafts/:gameId` 按作者恢复草稿。生成任务保存提交时的创意、素材 ID 与修订号，后续草稿修改不影响在跑的任务。草稿保存、按修订生成和发布持同一游戏行锁，冲突返回 `409`，界面可读取最新修订并保留当前编辑。旧未发布任务回填草稿，兼容旧任务链接与提交形状。
 - `/studio/works` 仅查询当前作者。草稿按更新时间分页，已发布按发布时间分页。首次发布要求当前草稿修订、同一作者会话的有效预览确认及就绪版本。
+- 欢迎页 `/` 取发现接口的首批封面预览，探索 CTA 与向下浏览手势切到 `/discover`。广场标签从已加载的发布卡片派生。返回广场时恢复已加载页、筛选、卡片位置与焦点。
+- `/studio` 从任务状态、当前步骤和事件映射五段进度。显示的百分比按阶段映射，累计耗时汇总事件记录。修复徽章来自真实修复事件，折叠区保留任务 ID、创意与技术日志。
+- 桌面 Play 将沙箱画布、竖排互动栏和玩法信息装入一个视口。移动端采用纵向布局。固定顶栏由 Web 外壳为各路由统一预留高度。
 - `GET /api/discover` 和 `GET /api/me/bookmarks` 按微秒时间戳和游戏 UUID 做键集分页。发现按发布时间，收藏按收藏时间。公开列表、详情、互动读取和 Runtime 共享已就绪发布状态，Runtime 额外核验版本对象键。
 - 点赞、收藏使用 `(user_id, game_id)` 唯一键，`PUT` 与 `DELETE` 幂等。写操作验证同源请求、会话和作品可见性，并与撤下操作按游戏行锁排序。互动与收藏查询仅返回本人状态。撤下后接口过滤该作品，数据库可保留已有互动记录。 [验收记录](evidence/ui-refresh/README.md)
 
 ## Google 与 GitHub OAuth 设计
 
-OAuth 接入尚处于设计阶段。登录页分别走 `/api/auth/oauth/google` 与 `/api/auth/oauth/github`。服务端为每次发起生成单次、短期有效的 `state` 和 PKCE S256 材料，绑定当前浏览器，并保存受限的返回页。Google OIDC 请求同时带 nonce。回调先验证并消费 state，再在服务端用授权码和 verifier 换取身份，客户端只收到业务会话 Cookie。
+OAuth 接入处于设计阶段，当前登录页提供接入说明，实际会话由邮箱注册和登录建立。设计中的 Google、GitHub 路由分别为 `/api/auth/oauth/google` 与 `/api/auth/oauth/github`。服务端为每次发起生成单次、短期有效的 `state` 和 PKCE S256 材料，绑定当前浏览器，并保存受限的返回页。Google OIDC 请求同时带 nonce。回调先验证并消费 state，再在服务端用授权码和 verifier 换取身份，客户端只收到业务会话 Cookie。
 
 Google 以验证签名、issuer、audience、时效与 nonce 后的 ID token `sub` 标识账号，邮箱采用 `email_verified`。GitHub 从 `/user` 取稳定数字 ID，从授权的邮箱接口选已验证的主邮箱。只有已验证邮箱可用于新账号建档，缺少可用邮箱时引导完成验证。
 

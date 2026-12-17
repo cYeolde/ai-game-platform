@@ -1,10 +1,36 @@
 import { writeFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import type { Response } from '@playwright/test';
+import { gamePage } from '../../packages/contracts/src/discovery.js';
 
 const gameTitle = '星星接力';
 const runtimeOrigin = process.env.PLAYWRIGHT_RUNTIME_ORIGIN ?? 'http://127.0.0.1:8081';
 const packageFiles = ['cover.png', 'manifest.json', 'index.html', 'runtime.css', 'runtime-shell.js', 'game.js'];
+
+test('welcome uses published covers and opens the separate discovery gallery', async ({ page }) => {
+  const published = () => page.waitForResponse((response) => new URL(response.url()).pathname === '/api/discover');
+  const welcomeFetch = published();
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: '一句灵感，即刻开玩' })).toBeVisible();
+  const welcomeResponse = await welcomeFetch;
+  expect(welcomeResponse.ok()).toBe(true);
+  const { items } = gamePage.parse(await welcomeResponse.json());
+  expect(items.length).toBeGreaterThan(0);
+  const cover = page.locator('.hero-peek-card').first().locator('img');
+  await expect(cover).toHaveAttribute('src', items[0]!.coverUrl);
+  await expect.poll(() => cover.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+
+  const discoverFetch = published();
+  await page.getByRole('button', { name: '开始探索' }).click();
+  await expect(page).toHaveURL(/\/discover$/);
+  await expect(page.getByRole('heading', { name: '发现游戏' })).toBeVisible();
+  const discoveryResponse = await discoverFetch;
+  expect(discoveryResponse.ok()).toBe(true);
+  const gallery = gamePage.parse(await discoveryResponse.json());
+  const firstCard = page.locator('.game-card .card-link').first();
+  await expect(firstCard).toHaveAttribute('href', '/play/' + gallery.items[0]!.slug);
+  await expect(firstCard.locator('img')).toHaveAttribute('src', gallery.items[0]!.coverUrl);
+});
 
 test('visitor loads the MinIO package, catches a star, restarts, and exits', async ({ page }, testInfo) => {
   const objects = new Map<string, Response>();
@@ -17,7 +43,7 @@ test('visitor loads the MinIO package, catches a star, restarts, and exits', asy
   });
 
   const list = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/discover');
-  await page.goto('/');
+  await page.goto('/discover');
   expect((await list).status()).toBe(200);
   const card = page.getByRole('link', { name: new RegExp(gameTitle) });
   await expect(card).toContainText('街机工坊');
@@ -52,7 +78,7 @@ test('visitor loads the MinIO package, catches a star, restarts, and exits', asy
   await page.getByRole('button', { name: '再玩一次' }).click();
   await expect(page.getByText('游戏已就绪')).toBeVisible();
   await expect(frame).not.toHaveAttribute('src', firstEntry ?? '');
-  await page.getByRole('link', { name: '返回首页' }).click();
+  await page.getByRole('link', { name: '返回发现' }).click();
   await expect(page.getByRole('heading', { name: '发现游戏' })).toBeVisible();
 
   const requests = [];
@@ -89,7 +115,7 @@ test('mobile visitors can switch games and return to their place in Discover', a
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   try {
     const page = await context.newPage();
-    await page.goto('/');
+    await page.goto('/discover');
     const cards = page.getByRole('link', { name: /开始玩/ });
     await expect(cards.nth(2)).toBeVisible();
     await expect(cards.first().locator('img')).toBeVisible();
@@ -114,7 +140,7 @@ test('mobile visitors can switch games and return to their place in Discover', a
     await expect(frame).not.toHaveAttribute('src', firstEntry ?? '');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
     await page.screenshot({ path: testInfo.outputPath('play-mobile.png') });
-    await page.getByRole('link', { name: '返回首页' }).tap();
+    await page.getByRole('link', { name: '返回发现' }).tap();
     await expect(card).toBeFocused();
     expect((await card.boundingBox())!.y).toBeCloseTo(cardTop, 0);
     await expect(frame).toHaveCount(0);

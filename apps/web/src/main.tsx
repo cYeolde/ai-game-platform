@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Link, NavLink, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
+import { BrowserRouter, Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { gamePage } from '../../../packages/contracts/src/discovery.js';
 import type { GamePage } from '../../../packages/contracts/src/discovery.js';
 import type { GameCard } from '../../../packages/contracts/src/play.js';
@@ -17,18 +17,101 @@ import { InteractionButtons, useInteractions } from './interactions.js';
 import type { PlayerSession } from './interactions.js';
 import './styles.css';
 
-type DiscoveryVisit = { pages: GamePage[]; cardTop: number; openedSlug: string };
+type DiscoveryVisit = { pages: GamePage[]; cardTop: number; openedSlug: string; selectedTag: string | null };
 
 function discover(cursor: string | undefined, signal: AbortSignal) {
   return readJson('/api/discover' + (cursor ? '?' + new URLSearchParams({ cursor }) : ''), signal).then(gamePage.parse);
 }
 
-function Home({ visit, session }: { visit: RefObject<DiscoveryVisit | null>; session: PlayerSession }) {
+function Landing() {
+  const navigate = useNavigate();
+  const [previewGames, setPreviewGames] = useState<GameCard[]>([]);
+  const [leaving, setLeaving] = useState(false);
+  const touchStartY = useRef<number | null>(null);
+  const transitioned = useRef(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void discover(undefined, controller.signal)
+      .then((page) => {
+        if (!controller.signal.aborted) setPreviewGames(page.items.slice(0, 4));
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
+
+  const enterDiscover = useCallback(() => {
+    if (transitioned.current) return;
+    transitioned.current = true;
+    setLeaving(true);
+    window.setTimeout(() => navigate('/discover'), 260);
+  }, [navigate]);
+
+  useEffect(() => {
+    function onWheel(event: WheelEvent) {
+      if (event.deltaY > 36) enterDiscover();
+    }
+    function onTouchStart(event: TouchEvent) {
+      touchStartY.current = event.touches[0]?.clientY ?? null;
+    }
+    function onTouchMove(event: TouchEvent) {
+      const start = touchStartY.current;
+      const current = event.touches[0]?.clientY;
+      if (start !== null && current !== undefined && start - current > 48) {
+        enterDiscover();
+      }
+    }
+    window.addEventListener('wheel', onWheel, { passive: true });
+    window.addEventListener('touchstart', onTouchStart, { passive: true });
+    window.addEventListener('touchmove', onTouchMove, { passive: true });
+    return () => {
+      window.removeEventListener('wheel', onWheel);
+      window.removeEventListener('touchstart', onTouchStart);
+      window.removeEventListener('touchmove', onTouchMove);
+    };
+  }, [enterDiscover]);
+
+  return (
+    <main className={`landing-screen${leaving ? ' is-leaving' : ''}`} aria-label="欢迎开始页">
+      <div className="hero-inner">
+        <span className="hero-badge"><span aria-hidden="true">✦</span> AI 原生互动游戏平台</span>
+        <h1 className="hero-title">一句灵感，即刻开玩</h1>
+        <p className="hero-subtitle">用自然语言与图片在安全沙箱中创作可玩的小游戏，探索社区里的轻量互动作品。</p>
+        <div className="hero-ctas">
+          <button type="button" onClick={enterDiscover}>开始探索</button>
+          <Link className="action glass-btn" to="/studio">进入创作</Link>
+        </div>
+      </div>
+
+      <button type="button" className="scroll-cue" onClick={enterDiscover}>
+        向下滑动进入发现广场 <span aria-hidden="true">↓</span>
+      </button>
+
+      {previewGames.length > 0 && (
+        <div className="hero-peek-row" aria-label="精选游戏预览">
+          {previewGames.map((game) => (
+            <Link key={game.id} className="hero-peek-card" to={`/play/${game.slug}`}>
+              <div className="hero-peek-cover" style={{ backgroundColor: game.themeColor }}>
+                <img src={game.coverUrl} alt="" loading="eager"
+                  onError={(event) => { event.currentTarget.hidden = true; }} />
+                <span className="hero-peek-label">{game.title}</span>
+              </div>
+            </Link>
+          ))}
+        </div>
+      )}
+    </main>
+  );
+}
+
+function Discover({ visit, session }: { visit: RefObject<DiscoveryVisit | null>; session: PlayerSession }) {
   const returnVisit = useRef(visit.current);
+  const [restoring] = useState(() => Boolean(returnVisit.current));
   const [pages, setPages] = useState<GamePage[]>(() => returnVisit.current?.pages ?? []);
   const [request, setRequest] = useState<{ cursor?: string } | null>(() => returnVisit.current ? null : {});
   const [busy, setBusy] = useState(!returnVisit.current);
   const [failed, setFailed] = useState(false);
+  const [selectedTag, setSelectedTag] = useState<string | null>(() => returnVisit.current?.selectedTag ?? null);
 
   useEffect(() => {
     if (!request) return;
@@ -55,7 +138,7 @@ function Home({ visit, session }: { visit: RefObject<DiscoveryVisit | null>; ses
 
   function rememberGame(slug: string) {
     const card = document.getElementById(`game-${slug}`);
-    if (card) visit.current = { pages, cardTop: card.getBoundingClientRect().top, openedSlug: slug };
+    if (card) visit.current = { pages, cardTop: card.getBoundingClientRect().top, openedSlug: slug, selectedTag };
   }
 
   function load(cursor?: string) {
@@ -64,31 +147,62 @@ function Home({ visit, session }: { visit: RefObject<DiscoveryVisit | null>; ses
     setRequest({ cursor });
   }
 
+  const allItems = useMemo(() => pages.flatMap((p) => p.items), [pages]);
+  const availableTags = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of allItems) {
+      for (const tag of item.tags) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+    }
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([tag]) => tag);
+  }, [allItems]);
+  const activeTag = selectedTag && availableTags.includes(selectedTag) ? selectedTag : null;
   const nextCursor = pages.at(-1)?.nextCursor;
+
   return (
-    <main className="container discovery">
-      <div className="discovery-heading"><h1>发现游戏</h1></div>
+    <main className={restoring ? 'container discovery' : 'container discovery page-enter'}>
+      <div className="discover-toolbar">
+        <div className="discover-title-group">
+          <h1>发现游戏</h1>
+          {allItems.length > 0 && <span className="discover-count">{allItems.length} 个作品</span>}
+        </div>
+        {availableTags.length > 0 && (
+          <div className="tag-filter-bar" role="group" aria-label="按标签筛选">
+            <button type="button" className={`filter-pill${activeTag === null ? ' active' : ''}`}
+              aria-pressed={activeTag === null} onClick={() => setSelectedTag(null)}>全部</button>
+            {availableTags.map((tag) => (
+              <button key={tag} type="button" className={`filter-pill${activeTag === tag ? ' active' : ''}`}
+                aria-pressed={activeTag === tag} onClick={() => setSelectedTag(tag)}>{tag}</button>
+            ))}
+          </div>
+        )}
+      </div>
+
       <div className="game-feed">
         {pages.map((page, index) => <DiscoveryPage key={index} page={page} first={index === 0}
-          rememberGame={rememberGame} session={session} />)}
+          activeTag={activeTag} rememberGame={rememberGame} session={session} />)}
       </div>
+
       {pages.length > 0 && !pages[0]?.items.length && <p className="notice">暂无已发布的游戏。</p>}
       {busy && <p className="notice feed-status" role="status">正在加载游戏…</p>}
       {failed && <div className="notice feed-status" role="alert"><p>暂时无法加载游戏。</p>
         <button onClick={() => load(request?.cursor)}>重试</button>
       </div>}
-      {nextCursor && !failed && <button className="secondary feed-status" disabled={busy}
-        onClick={() => load(nextCursor)}>加载更多游戏</button>}
+      {nextCursor && !failed && (
+        <div className="feed-status">
+          <button className="secondary" disabled={busy} onClick={() => load(nextCursor)}>加载更多游戏</button>
+        </div>
+      )}
     </main>
   );
 }
 
-function DiscoveryPage({ page, first, rememberGame, session }: {
-  page: GamePage; first: boolean; rememberGame: (slug: string) => void; session: PlayerSession;
+function DiscoveryPage({ page, first, activeTag, rememberGame, session }: {
+  page: GamePage; first: boolean; activeTag: string | null; rememberGame: (slug: string) => void; session: PlayerSession;
 }) {
-  const state = useInteractions(page.items.map((game) => game.id).join(','), session);
+  const visibleItems = activeTag ? page.items.filter((game) => game.tags.includes(activeTag)) : page.items;
+  const state = useInteractions(visibleItems.map((game) => game.id).join(','), session);
   return <>
-    {page.items.map((game, index) => <GameTile key={game.id} game={game} eager={first && index === 0}
+    {visibleItems.map((game, index) => <GameTile key={game.id} game={game} eager={first && index === 0}
       onOpen={() => rememberGame(game.slug)}>
       <InteractionButtons key={session.userId ?? 'guest'} gameId={game.id} session={session} state={state.values?.[game.id]}
         change={state.change} onSignIn={() => rememberGame(game.slug)} />
@@ -109,18 +223,26 @@ function GameTile({ game, eager, onOpen, children }: {
     <article className="game-card">
       <Link id={`game-${game.slug}`} className="card-link" to={`/play/${game.slug}`} state={{ fromDiscover: true }}
         aria-labelledby={`${label} ${actionLabel}`} onClick={onOpen}>
-        <div className="cover" style={{ backgroundColor: game.themeColor }}>{missingCoverUrl === game.coverUrl
-          ? <span aria-hidden="true">{game.title}</span>
-          : <img src={game.coverUrl} alt="" loading={eager ? 'eager' : 'lazy'}
-            onError={() => setMissingCoverUrl(game.coverUrl)} />}</div>
+        <div className="cover" style={{ backgroundColor: game.themeColor }}>
+          {missingCoverUrl === game.coverUrl
+            ? <span aria-hidden="true">{game.title}</span>
+            : <img src={game.coverUrl} alt="" loading={eager ? 'eager' : 'lazy'}
+              onError={() => setMissingCoverUrl(game.coverUrl)} />}
+          {game.createSample && <span className="create-sample-badge" aria-hidden="true">AI 原创</span>}
+          <span className="glass-play-overlay">
+            <span id={actionLabel} className="glass-play-pill"><span aria-hidden="true">▶</span> 开始玩</span>
+          </span>
+        </div>
         <div className="card-content">
           <div className="card-byline">
             <h2 id={label}>{game.title}</h2>
-            <p className="meta">{game.author}</p>
+            <p className="card-author">{game.author}</p>
           </div>
-          <span id={actionLabel} className="action">开始玩 <span aria-hidden="true">↗</span></span>
         </div>
       </Link>
+      <div className="card-footer">
+        {children}
+      </div>
       <details className="card-details">
         <summary>作品信息</summary>
         <div className="card-details-body">
@@ -134,7 +256,6 @@ function GameTile({ game, eager, onOpen, children }: {
           </ul>
         </div>
       </details>
-      {children}
     </article>
   );
 }
@@ -229,33 +350,41 @@ function App() {
     <BrowserRouter>
       <ResetScroll />
       <header className="site-header">
-        <nav className="container site-nav" aria-label="主导航">
-          <Link className="brand" to="/" onClick={openDiscovery}><span aria-hidden="true">✦</span> 游乐场</Link>
-          <div className="main-nav">
-            <NavLink to="/" end onClick={openDiscovery}>发现</NavLink>
-            <NavLink to="/studio">创作</NavLink>
-          </div>
-          <div className="account-nav">
-            {user ? <>
-              <Link className="collection-link" to="/me/bookmarks">我的收藏</Link>
-              <button className="secondary" disabled={loggingOut} onClick={() => void logout()}>退出登录</button>
-            </> : <Link className="action" to="/login">登录</Link>}
-          </div>
-        </nav>
-        {logoutError && <p className="container form-error" role="alert">{logoutError}</p>}
+        <div className="site-nav-shell">
+          <nav className="site-nav" aria-label="主导航">
+            <Link className="brand" to="/">
+              <span className="brand-mark" aria-hidden="true">✦</span> LUMI
+            </Link>
+            <div className="main-nav">
+              <NavLink to="/discover" onClick={openDiscovery}>发现</NavLink>
+              <NavLink to="/studio" end>创作</NavLink>
+              <NavLink to="/studio/works">作品</NavLink>
+            </div>
+            <div className="account-nav">
+              {user ? <>
+                <NavLink className="collection-link" to="/me/bookmarks">我的收藏</NavLink>
+                <button className="secondary nav-logout" disabled={loggingOut} onClick={() => void logout()}>退出登录</button>
+              </> : <Link className="action nav-login" to="/login">登录</Link>}
+            </div>
+          </nav>
+        </div>
+        {logoutError && <p className="header-error form-error" role="alert">{logoutError}</p>}
       </header>
-      <Routes>
-        <Route path="/" element={<Home visit={discoveryVisit} session={playerSession} />} />
-        <Route path="/play/:slug" element={<PlayRoute visit={discoveryVisit} session={playerSession} />} />
-        <Route path="/login" element={<AuthForm key="login" register={false} user={user} sessionError={sessionError} onSession={startSession} />} />
-        <Route path="/register" element={<AuthForm key="register" register user={user} sessionError={sessionError} onSession={startSession} />} />
-        <Route path="/studio" element={<SessionGate {...gate}><Create onSessionExpired={endSession} /></SessionGate>} />
-        <Route path="/create" element={<SessionGate {...gate}><Create onSessionExpired={endSession} /></SessionGate>} />
-        <Route path="/studio/drafts/:gameId" element={<SessionGate {...gate}><DraftRoute onSessionExpired={endSession} /></SessionGate>} />
-        <Route path="/studio/works" element={<SessionGate {...gate}><WorksRoute onSessionExpired={endSession} /></SessionGate>} />
-        <Route path="/me/bookmarks" element={<SessionGate {...gate}><Bookmarks onSessionExpired={endSession} /></SessionGate>} />
-        <Route path="*" element={<main className="container"><h1>页面不存在</h1><Link to="/">返回首页</Link></main>} />
-      </Routes>
+      <div className="app-shell">
+        <Routes>
+          <Route path="/" element={<Landing />} />
+          <Route path="/discover" element={<Discover visit={discoveryVisit} session={playerSession} />} />
+          <Route path="/play/:slug" element={<PlayRoute visit={discoveryVisit} session={playerSession} />} />
+          <Route path="/login" element={<AuthForm key="login" register={false} user={user} sessionError={sessionError} onSession={startSession} />} />
+          <Route path="/register" element={<AuthForm key="register" register user={user} sessionError={sessionError} onSession={startSession} />} />
+          <Route path="/studio" element={<SessionGate {...gate}><Create onSessionExpired={endSession} /></SessionGate>} />
+          <Route path="/create" element={<SessionGate {...gate}><Create onSessionExpired={endSession} /></SessionGate>} />
+          <Route path="/studio/drafts/:gameId" element={<SessionGate {...gate}><DraftRoute onSessionExpired={endSession} /></SessionGate>} />
+          <Route path="/studio/works" element={<SessionGate {...gate}><WorksRoute onSessionExpired={endSession} /></SessionGate>} />
+          <Route path="/me/bookmarks" element={<SessionGate {...gate}><Bookmarks onSessionExpired={endSession} /></SessionGate>} />
+          <Route path="*" element={<main className="container"><h1>页面不存在</h1><Link className="action secondary" to="/discover">返回发现广场</Link></main>} />
+        </Routes>
+      </div>
     </BrowserRouter>
   );
 }

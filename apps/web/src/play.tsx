@@ -44,9 +44,9 @@ export function Play({ slug, nextSlug, loadNext, session }: {
     nextRequest.current = controller;
     setNextStatus('loading');
     try {
-      const slug = await loadNext(controller.signal);
+      const next = await loadNext(controller.signal);
       if (controller.signal.aborted) return;
-      if (slug) navigate('/play/' + slug, { state: { fromDiscover: true } });
+      if (next) navigate('/play/' + next, { state: { fromDiscover: true } });
       else setNextStatus('end');
     } catch {
       if (!controller.signal.aborted) setNextStatus('failed');
@@ -89,12 +89,21 @@ export function Play({ slug, nextSlug, loadNext, session }: {
     setAttempt((current) => current + 1);
   }
 
+  const sandboxLabel = load.phase === 'loaded' ? '安全沙箱运行中'
+    : load.phase === 'failed' ? '沙箱加载异常' : '正在连接远端沙箱';
+
   return (
-    <main className="container play-page">
-      <Link className="back-link" to="/"><span aria-hidden="true">← </span>返回首页</Link>
-      <h1>{load.phase === 'loaded' ? load.game.title : '游玩'}</h1>
-      <div className="play-layout">
-        <div className="play-canvas">
+    <main className="container play-page page-enter">
+      <div className="play-topbar">
+        <Link className="back-link" to="/discover"><span aria-hidden="true">← </span>返回发现</Link>
+        <div className="sandbox-pill">
+          <span className={`status-dot ${load.phase}`} aria-hidden="true" />
+          <span>{sandboxLabel}</span>
+        </div>
+      </div>
+
+      <div className="play-stage-row">
+        <div className="play-canvas-shell">
           {load.phase === 'loading' && <div className="stage-placeholder" role="status">正在加载游戏…</div>}
           {load.phase === 'failed' && <LoadError retry={retry} code={load.code} />}
           {load.phase === 'loaded' && <GameFrame entry={load.entry} title={load.game.title} retry={retry} renewRound={retry}
@@ -102,31 +111,61 @@ export function Play({ slug, nextSlug, loadNext, session }: {
             onFailure={(errorCode) => load.report({ eventType: 'load_error', errorCode })}
             onGameOver={() => load.report({ eventType: 'game_over' })} />}
         </div>
-        {(load.phase === 'loaded' || nextSlug || loadNext) && <aside className="play-guide" aria-label="游玩指南">
-          {load.phase === 'loaded' && <>
+
+        {(load.phase === 'loaded' || nextSlug || loadNext) && (
+          <aside className="play-dock" aria-label="游玩互动栏">
+            {load.phase === 'loaded' && <PlayInteractions key={load.game.id} gameId={load.game.id} session={session} />}
+            {nextSlug && (
+              <Link className="action secondary dock-action" to={`/play/${nextSlug}`} state={{ fromDiscover: true }}>
+                <span className="dock-icon" aria-hidden="true">↓</span>
+                <span>下一款</span>
+              </Link>
+            )}
+            {!nextSlug && loadNext && nextStatus !== 'end' && (
+              <button className="secondary dock-action" type="button" disabled={nextStatus === 'loading'}
+                onClick={() => void advance()}>
+                <span className="dock-icon" aria-hidden="true">↓</span>
+                <span>{nextStatus === 'loading' ? '加载中…' : '下一款'}</span>
+              </button>
+            )}
+            {nextStatus === 'end' && <p className="dock-status" role="status">已浏览全部作品。</p>}
+            {nextStatus === 'failed' && <p className="form-error dock-status" role="alert">暂时无法加载下一款，请重试。</p>}
+          </aside>
+        )}
+      </div>
+
+      <section className="play-meta-strip" aria-label="游玩指南">
+        <div className="play-title-block">
+          <h1>{load.phase === 'loaded' ? load.game.title : '游玩'}</h1>
+          {load.phase === 'loaded' && (
+            <div className="play-badges">
+              <span className="author-pill">{load.game.author}</span>
+              <ul className="tags" aria-label="游戏标签">
+                {load.game.createSample && <li>AI 生成</li>}
+                {load.game.tags.map((tag) => <li key={tag}>{tag}</li>)}
+              </ul>
+              <span className="meta">
+                <time dateTime={load.game.publishedAt}>{new Date(load.game.publishedAt).toLocaleDateString('zh-CN')}</time>
+              </span>
+            </div>
+          )}
+        </div>
+        {load.phase === 'loaded' && (
+          <div className="play-guide-inline">
             <h2>怎么玩</h2>
             <p className="instructions">{load.game.instructions}</p>
-            <PlayInteractions key={load.game.id} gameId={load.game.id} session={session} />
-          </>}
-          {nextSlug && <Link className="action secondary" to={`/play/${nextSlug}`} state={{ fromDiscover: true }}>
-            下一款 <span aria-hidden="true">→</span>
-          </Link>}
-          {!nextSlug && loadNext && nextStatus !== 'end' && <button className="secondary" disabled={nextStatus === 'loading'}
-            onClick={() => void advance()}>{nextStatus === 'loading' ? '正在加载…' : '下一款 →'}</button>}
-          {nextStatus === 'end' && <p className="meta" role="status">已浏览全部作品。</p>}
-          {nextStatus === 'failed' && <p className="form-error" role="alert">暂时无法加载下一款，请重试。</p>}
-        </aside>}
-      </div>
+          </div>
+        )}
+      </section>
     </main>
   );
 }
-
 
 function PlayInteractions({ gameId, session }: { gameId: string; session: PlayerSession }) {
   const state = useInteractions(gameId, session);
   return <>
     <InteractionButtons key={session.userId ?? 'guest'} gameId={gameId} session={session}
-      state={state.values?.[gameId]} change={state.change} />
-    {state.error && <div role="alert"><p>{state.error}</p><button onClick={state.retry}>重试互动状态</button></div>}
+      state={state.values?.[gameId]} change={state.change} dock />
+    {state.error && <div role="alert" className="dock-status"><p>{state.error}</p><button onClick={state.retry}>重试互动状态</button></div>}
   </>;
 }

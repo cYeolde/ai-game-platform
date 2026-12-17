@@ -18,7 +18,7 @@ test('seeded visitor plays both added samples and records a new round on restart
     if (response.status() === 200 && pathname.includes('/versions/')) requests.add(pathname);
   });
 
-  await page.goto('/');
+  await page.goto('/discover');
   await expect(page.getByRole('link', { name: /星星接力/ })).toBeVisible();
   const warehouseCard = page.getByRole('link', { name: new RegExp(warehouse) });
   const warehouseArticle = page.getByRole('article').filter({ has: warehouseCard });
@@ -60,7 +60,7 @@ test('seeded visitor plays both added samples and records a new round on restart
   expect([...requests].some((path) => path.includes(gameId + '/') && path.includes('/assets/'))).toBe(true);
 
   await page.route('**/api/play-events', (route) => route.fulfill({ status: 503 }));
-  await page.getByRole('link', { name: '返回首页' }).click();
+  await page.getByRole('link', { name: '返回发现' }).click();
   await page.getByRole('link', { name: new RegExp(maze) }).click();
   await expect(page.getByText('游戏已就绪')).toBeVisible();
   await canvas.click();

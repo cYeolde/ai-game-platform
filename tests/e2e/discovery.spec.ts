@@ -26,7 +26,7 @@ test('discovery cursors cover every public game and play continues across pages'
     previews.push(url.search);
     await route.continue({ url: url.href });
   });
-  await page.goto('/');
+  await page.goto('/discover');
   const cards = page.getByRole('link', { name: /开始玩/ });
   await expect(cards).toHaveCount(1);
   await page.getByRole('button', { name: '加载更多游戏' }).click();
@@ -38,7 +38,7 @@ test('discovery cursors cover every public game and play continues across pages'
   await expect.poll(() => previews.length).toBe(3);
   await expect(page).not.toHaveURL(new RegExp(second + '$'));
   await expect(page.locator('iframe')).toHaveCount(1);
-  await page.getByRole('link', { name: '返回首页' }).click();
+  await page.getByRole('link', { name: '返回发现' }).click();
   await expect(cards).toHaveCount(3);
   await expect(cards.nth(1)).toBeFocused();
 });

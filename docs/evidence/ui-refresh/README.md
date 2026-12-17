@@ -19,3 +19,16 @@
 - Chrome 验证发现游标无重复、加载更多、播放跨页及返回卡片焦点。验证访客从游玩页注册并回跳、跨账号互动隔离、幂等互动、刷新恢复和从个人收藏移除作品。 [浏览器用例](../../../tests/e2e/discovery.spec.ts)
 - 使用已有撤下命令撤销隔离 Compose 中的测试版本。随后发现流、收藏与互动状态读取均过滤该作品，详情、Runtime manifest 和新增互动返回 `404`。
 - 默认项目使用真实 Responses 跑通旧 `/create` 入口的闪避游戏。发布后访客从分页发现页进入游戏并获胜，Playwright 用时约 58 秒。 [真实模型用例](../../../tests/e2e/real-generation.spec.ts)
+
+## LUMI 前端回归
+
+| 检查 | 实测 |
+| --- | --- |
+| 干净安装与构建 | Node 22.24.0 容器执行 `npm ci`、`npm run lint`、`npm run typecheck`、`npm test` 和 `npm run build`，全部通过，Vitest 20 项通过 |
+| Compose | `docker compose config --quiet` 和 `docker compose up --build -d` 通过。隔离项目使用新卷启动，数据库、MinIO、API、Runtime、Worker 和 Web 就绪，两个初始化服务以状态 0 退出 |
+| 常规浏览器回归 | `npm run test:e2e` 在隔离项目通过 18 项，两项真实模型用例按配置跳过。显式 Responses 测试替身用于隔离回归，任务队列、校验、对象存储和浏览器均走实际服务 |
+| 真实生成 | 使用真实 Responses 单独执行两项 Chrome 用例，均通过。带图收集和闪避作品均完成生成、预览、发布及访客通关 |
+| 页面几何 | Chrome 实测 1280 × 900 和 1024 × 600 下样例 Play 单屏且玩法条完整可见。390 × 844 登录态下欢迎、发现、创作、作品管理、收藏和 Play 顶栏无遮挡，页面宽度均为 390px |
+| 发现交互与安全 | 验证欢迎页 CTA 和滚轮进入发现、真实封面、筛选与原位恢复、Canvas 焦点、独立 Runtime 资源、CSP、iframe 沙箱、四类 Play 事件和预览发布边界 |
+
+首轮回归在全局平滑滚动期间读取到 `scrollY=0`，随后定位入场位移对 Canvas 点击坐标及返回位置的影响。最终版本即时执行程序滚动，页面转场采用淡入，欢迎页仍以独立转场进入发现广场。

@@ -31,10 +31,12 @@ function DraftEditor({ gameId, onSessionExpired }: { gameId: string; onSessionEx
 
   if (draft) return <Create initialDraft={draft} onSessionExpired={onSessionExpired} />;
   return <main className="container">
-    <Link className="back-link" to="/studio/works">返回作品管理</Link>
+    <div style={{ marginBottom: '16px' }}>
+      <Link className="back-link" to="/studio/works">← 返回作品管理</Link>
+    </div>
     {error ? <div className="notice" role="alert"><p>{error}</p>
       <button onClick={() => { setError(''); setAttempt(attempt + 1); }}>重试</button>
-    </div> : <p role="status">正在读取草稿…</p>}
+    </div> : <p className="meta" role="status">正在读取草稿…</p>}
   </main>;
 }
 
@@ -71,31 +73,62 @@ function Works({ tab, onSessionExpired }: { tab: 'drafts' | 'published'; onSessi
   }, [tab, cursor, attempt, onSessionExpired]);
 
   const statuses = { pending: '等待生成', running: '生成中', succeeded: '可预览', failed: '生成失败' };
+
+  function statusInfo(work: WorkPage['items'][number]) {
+    if (tab === 'published') return { label: '已发布', dot: 'live' };
+    if (work.latestJob?.availability === 'revoked') return { label: '版本已撤下', dot: 'failed' };
+    if (!work.latestJob) return { label: '草稿', dot: '' };
+    const dot = work.latestJob.status === 'failed' ? 'failed'
+      : work.latestJob.status === 'running' || work.latestJob.status === 'pending' ? 'running' : 'live';
+    return { label: statuses[work.latestJob.status], dot };
+  }
+
   return <main className="container management">
-    <div className="page-heading"><h1>作品管理</h1><Link className="action" to="/studio">新建创作</Link></div>
+    <div className="page-heading">
+      <h1>作品管理</h1>
+      <Link className="action" to="/studio"><span aria-hidden="true">＋ </span>新建创作</Link>
+    </div>
     <nav className="page-tabs" aria-label="作品状态">
       <Link to="/studio/works" aria-current={tab === 'drafts' ? 'page' : undefined}>草稿</Link>
       <Link to="/studio/works?tab=published" aria-current={tab === 'published' ? 'page' : undefined}>已发布</Link>
+      <Link to="/me/bookmarks">我的收藏</Link>
     </nav>
-    {page?.items.length ? <ul className="work-list">
-      {page.items.map((work) => <li key={work.gameId}>
-        <div>
-          <h2>{work.title}</h2>
-          <p className="meta">{tab === 'published' ? '已发布' : work.latestJob?.availability === 'revoked'
-            ? '版本已撤下' : work.latestJob ? statuses[work.latestJob.status] : '草稿'}
-            {' · '}<time dateTime={work.updatedAt}>{new Date(work.updatedAt).toLocaleDateString('zh-CN')}</time></p>
-        </div>
-        <Link className="action secondary" to={tab === 'published' ? '/play/' + work.slug : '/studio/drafts/' + work.gameId}>
-          {tab === 'published' ? '查看作品' : '继续编辑'}
-        </Link>
-      </li>)}
-    </ul> : page && <p className="notice">{tab === 'drafts' ? '还没有保存的草稿。' : '还没有已发布的作品。'}</p>}
-    {busy && <p role="status">正在加载作品…</p>}
+    {page?.items.length ? <ul className="work-grid">
+      {page.items.map((work) => {
+        const badge = statusInfo(work);
+        return <li key={work.gameId} className="work-card">
+          <div className="work-cover">
+            <span className="work-status-badge">
+              <span className={`work-dot ${badge.dot}`} />{badge.label}
+            </span>
+            <span className="work-cover-label">{work.title}</span>
+          </div>
+          <div className="work-card-body">
+            <div>
+              <h2>{work.title}</h2>
+              <p className="meta">
+                {badge.label} · <time dateTime={work.updatedAt}>{new Date(work.updatedAt).toLocaleDateString('zh-CN')}</time>
+              </p>
+            </div>
+            <div className="work-card-footer">
+              <span className="meta">{tab === 'published' ? '公开可玩' : '创作者私有'}</span>
+              <Link className={tab === 'published' ? 'action secondary' : 'action'}
+                to={tab === 'published' ? '/play/' + work.slug : '/studio/drafts/' + work.gameId}>
+                {tab === 'published' ? '查看作品' : '继续编辑'}
+              </Link>
+            </div>
+          </div>
+        </li>;
+      })}
+    </ul> : page && <div className="notice">{tab === 'drafts' ? '还没有保存的草稿。' : '还没有已发布的作品。'}</div>}
+    {busy && <p className="meta" role="status">正在加载作品…</p>}
     {error && <div className="notice" role="alert">
       <p>{error}</p>
       <button onClick={() => { setError(''); setBusy(true); setAttempt(attempt + 1); }}>重试</button>
     </div>}
-    {page?.nextCursor && !error && <button className="secondary" disabled={busy}
-      onClick={() => { setBusy(true); setCursor(page.nextCursor ?? undefined); }}>加载更多</button>}
+    {page?.nextCursor && !error && <div className="feed-status">
+      <button className="secondary" disabled={busy}
+        onClick={() => { setBusy(true); setCursor(page.nextCursor ?? undefined); }}>加载更多</button>
+    </div>}
   </main>;
 }

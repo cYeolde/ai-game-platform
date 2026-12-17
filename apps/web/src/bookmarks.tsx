@@ -53,24 +53,41 @@ export function Bookmarks({ onSessionExpired }: { onSessionExpired: () => void }
   }
 
   return <main className="container management">
-    <div className="page-heading"><h1>我的收藏</h1><Link className="action secondary" to="/">发现游戏</Link></div>
-    {page?.items.length ? <ul className="work-list">
-      {page.items.map((game) => <li key={game.id}>
-        <Link className="bookmark-game" to={'/play/' + game.slug}>
-          <span className="bookmark-cover" style={{ backgroundColor: game.themeColor }}>
+    <div className="page-heading">
+      <h1>我的收藏</h1>
+      <div className="form-actions">
+        <Link className="action secondary" to="/studio/works">作品管理</Link>
+        <Link className="action" to="/discover">发现游戏</Link>
+      </div>
+    </div>
+    {page?.items.length ? <ul className="work-grid">
+      {page.items.map((game) => <li key={game.id} className="work-card">
+        <Link className="bookmark-link-wrap" to={'/play/' + game.slug}>
+          <div className="work-cover" style={{ backgroundColor: game.themeColor }}>
             <img src={game.coverUrl} alt="" loading="lazy" onError={(event) => { event.currentTarget.hidden = true; }} />
-          </span>
-          <span><strong>{game.title}</strong><span className="meta">{game.author}</span></span>
+            <span className="work-status-badge"><span className="work-dot live" />已收藏</span>
+          </div>
+          <div className="card-content">
+            <h2>{game.title}</h2>
+            <p className="card-author">{game.author}</p>
+          </div>
         </Link>
-        <button className="secondary" disabled={busy || !!removing} onClick={() => void remove(game.id)}>取消收藏</button>
+        <div className="work-card-footer" style={{ paddingInline: '6px' }}>
+          <span className="meta">
+            <time dateTime={game.publishedAt}>{new Date(game.publishedAt).toLocaleDateString('zh-CN')}</time>
+          </span>
+          <button className="secondary" disabled={busy || !!removing} onClick={() => void remove(game.id)}>取消收藏</button>
+        </div>
       </li>)}
-    </ul> : page && !page.nextCursor && <p className="notice">还没有收藏的游戏。</p>}
-    {busy && <p role="status">正在加载收藏…</p>}
+    </ul> : page && !page.nextCursor && <div className="notice">还没有收藏的游戏。去发现广场试玩并收藏喜欢的作品吧。</div>}
+    {busy && <p className="meta" role="status">正在加载收藏…</p>}
     {removalError && <p className="form-error" role="alert">{removalError}</p>}
     {error && <div className="notice" role="alert"><p>{error}</p>
       <button onClick={() => load(request.cursor)}>重试</button>
     </div>}
-    {page?.nextCursor && !error && <button className="secondary" disabled={busy || !!removing}
-      onClick={() => load(page.nextCursor ?? undefined)}>加载更多</button>}
+    {page?.nextCursor && !error && <div className="feed-status">
+      <button className="secondary" disabled={busy || !!removing}
+        onClick={() => load(page.nextCursor ?? undefined)}>加载更多</button>
+    </div>}
   </main>;
 }

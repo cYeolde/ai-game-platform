@@ -8,11 +8,145 @@ import type { Draft } from '../../../packages/contracts/src/studio.js';
 import { GameFrame, loadManifest } from './game-frame.js';
 import { ApiError, displayError, jsonPost, requestApi } from './http.js';
 
-const statuses = { pending: '等待领取', running: '处理中', failed: '生成失败', succeeded: '完成' };
+const statuses = { pending: '等待领取', running: '构建中', failed: '生成失败', succeeded: '试玩就绪' };
 const steps: Record<string, string> = {
-  queued: '排队', checking_input: '检查创意与素材', planning: '规划', coding: '编写脚本',
-  validating: '校验脚本', repairing: '修复脚本', packaging: '构建运行包', uploading: '上传并校验', completed: '版本就绪',
+  queued: '排队中', checking_input: '检查创意与素材', planning: '理解创意与规划', coding: '编写互动代码',
+  validating: '安全与玩法校验', repairing: '自动修复代码', packaging: '构建运行包', uploading: '上传对象存储', completed: '版本就绪',
 };
+
+type StageStatus = 'done' | 'healed' | 'active' | 'failed' | 'pending';
+interface ProgressStage {
+  index: number;
+  title: string;
+  desc: string;
+  status: StageStatus;
+  durationText?: string;
+  repairBadge?: string;
+}
+
+function formatDuration(ms: number) {
+  if (ms < 1000) return `${ms}ms`;
+  return `${(ms / 1000).toFixed(1)}s`;
+}
+
+function sumDuration(events: GenerationJob['events'], matchSteps: string[]) {
+  let total = 0;
+  let found = false;
+  for (const event of events) {
+    if (matchSteps.includes(event.step) && typeof event.durationMs === 'number') {
+      total += event.durationMs;
+      found = true;
+    }
+  }
+  return found ? formatDuration(total) : undefined;
+}
+
+function deriveStageProgress(job: GenerationJob): { percent: number; stages: ProgressStage[]; totalDuration?: string } {
+  const stepOrder: Record<string, number> = {
+    queued: 0,
+    checking_input: 0,
+    planning: 0,
+    coding: 1,
+    validating: 2,
+    repairing: 2,
+    packaging: 3,
+    uploading: 3,
+    completed: 4,
+  };
+  const percentMap: Record<string, number> = {
+    queued: 8,
+    checking_input: 15,
+    planning: 26,
+    coding: 48,
+    validating: 68,
+    repairing: 74,
+    packaging: 86,
+    uploading: 93,
+    completed: 100,
+  };
+
+  const activeIdx = job.status === 'succeeded' ? 5 : (stepOrder[job.step] ?? 0);
+  const failedIdx = job.status === 'failed' ? (stepOrder[job.error?.step ?? job.step] ?? activeIdx) : -1;
+  const repairStarts = job.events.filter((e) => e.step === 'repairing' && e.type === 'started').length;
+  const percent = job.status === 'succeeded' ? 100 : (percentMap[job.step] ?? 12);
+
+  function stageState(idx: number): StageStatus {
+    if (job.status === 'succeeded') {
+      if (idx === 2 && repairStarts > 0) return 'healed';
+      return 'done';
+    }
+    if (job.status === 'failed') {
+      if (idx < failedIdx) return idx === 2 && repairStarts > 0 ? 'healed' : 'done';
+      if (idx === failedIdx) return 'failed';
+      return 'pending';
+    }
+    if (idx < activeIdx) return idx === 2 && repairStarts > 0 ? 'healed' : 'done';
+    if (idx === activeIdx) return 'active';
+    return 'pending';
+  }
+
+  const stageSpecs: { title: string; activeDesc: string; doneDesc: string; pendingDesc: string; steps: string[] }[] = [
+    {
+      title: '1. 理解创意与素材',
+      activeDesc: job.step === 'queued' ? '任务已进入队列，等待工作节点领取…' : '正在解析游戏规则、操作方式与附图素材…',
+      doneDesc: '已完成创意拆解与玩法规划',
+      pendingDesc: '解析玩法规则与多模态素材',
+      steps: ['checking_input', 'planning'],
+    },
+    {
+      title: '2. 编写互动游戏代码',
+      activeDesc: 'Coder Agent 正在编写受限 Canvas 2D 游戏逻辑…',
+      doneDesc: '已完成游戏主循环、交互与胜负逻辑编写',
+      pendingDesc: '生成符合沙箱契约的游戏脚本',
+      steps: ['coding'],
+    },
+    {
+      title: '3. 安全与玩法自动校验',
+      activeDesc: job.step === 'repairing' ? '发现代码问题，AI 正在自动修复并复检…' : '正在执行 AST 安全白名单与协议校验…',
+      doneDesc: '已通过 AST 安全白名单与运行协议校验',
+      pendingDesc: '静态 AST 安全审查与自动修复',
+      steps: ['validating', 'repairing'],
+    },
+    {
+      title: '4. 打包并上传云端存储',
+      activeDesc: '正在封装版本清单 manifest 并同步至对象存储…',
+      doneDesc: '产物已写入对象存储并通过可读性校验',
+      pendingDesc: '封装运行包并上传至对象存储',
+      steps: ['packaging', 'uploading'],
+    },
+    {
+      title: '5. 试玩就绪',
+      activeDesc: '即将开放安全沙箱试玩…',
+      doneDesc: '已就绪，可在右侧安全沙箱试玩并发布',
+      pendingDesc: '完成后可在右侧预览或发布到广场',
+      steps: ['completed'],
+    },
+  ];
+
+  const stages: ProgressStage[] = stageSpecs.map((spec, idx) => {
+    const status = stageState(idx);
+    const desc = status === 'failed'
+      ? (job.error?.message ?? '当前步骤未能通过校验')
+      : status === 'active' ? spec.activeDesc
+      : status === 'done' || status === 'healed' ? spec.doneDesc
+      : spec.pendingDesc;
+    return {
+      index: idx + 1,
+      title: spec.title,
+      desc,
+      status,
+      durationText: status === 'active' ? '进行中…' : status === 'pending' ? '待开始' : sumDuration(job.events, spec.steps),
+      repairBadge: idx === 2 && repairStarts > 0 ? `⚡ AI 自动修复 ${repairStarts}/2 次` : undefined,
+    };
+  });
+
+  const totalMs = job.events.reduce((acc, ev) => acc + (ev.durationMs ?? 0), 0);
+  return {
+    percent,
+    stages,
+    totalDuration: totalMs > 0 ? formatDuration(totalMs) : undefined,
+  };
+}
 
 export function Create({ onSessionExpired, initialDraft }: { onSessionExpired: () => void; initialDraft?: Draft }) {
   const navigate = useNavigate();
@@ -22,12 +156,29 @@ export function Create({ onSessionExpired, initialDraft }: { onSessionExpired: (
   const [prompt, setPrompt] = useState(initialDraft?.prompt ?? '');
   const [removeAsset, setRemoveAsset] = useState(false);
   const [pendingImage, setPendingImage] = useState(false);
+  const [selectedFile, setSelectedFile] = useState<{ name: string; url: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [saveConflict, setSaveConflict] = useState(false);
   const [saved, setSaved] = useState(false);
   const [submitError, setSubmitError] = useState('');
+  const [activeJob, setActiveJob] = useState<GenerationJob>();
   const submission = useRef<{ id: string; assetId?: string } | null>(null);
   const dirty = !!draft && (draft.prompt !== prompt.trim() || pendingImage || removeAsset);
+
+  useEffect(() => () => {
+    if (selectedFile) URL.revokeObjectURL(selectedFile.url);
+  }, [selectedFile]);
+
+  function onFileSelected(file: File | undefined) {
+    if (selectedFile) URL.revokeObjectURL(selectedFile.url);
+    if (file) {
+      setSelectedFile({ name: file.name, url: URL.createObjectURL(file) });
+      setPendingImage(true);
+    } else {
+      setSelectedFile(null);
+      setPendingImage(false);
+    }
+  }
 
   function report(error: unknown) {
     if (error instanceof ApiError && error.status === 401) onSessionExpired();
@@ -86,7 +237,7 @@ export function Create({ onSessionExpired, initialDraft }: { onSessionExpired: (
         }));
         setDraft({ ...draft, ...result });
         setPrompt(result.prompt);
-        setPendingImage(false);
+        onFileSelected(undefined);
         setRemoveAsset(false);
         setSaveConflict(false);
         setSaved(true);
@@ -100,7 +251,7 @@ export function Create({ onSessionExpired, initialDraft }: { onSessionExpired: (
         if (!draft) {
           form.reset();
           setPrompt('');
-          setPendingImage(false);
+          onFileSelected(undefined);
         }
         setParams({ job: response.jobId });
       }
@@ -115,58 +266,108 @@ export function Create({ onSessionExpired, initialDraft }: { onSessionExpired: (
   const editable = !draft?.publishedSlug;
   return (
     <main className="container studio-page">
-      <div className="page-heading">
-        <h1>{draft ? '编辑草稿' : '创作游戏'}</h1>
-        <Link className="action secondary" to="/studio/works">作品管理</Link>
+      <div className="studio-subbar">
+        <div className="studio-heading-left">
+          <h1>{draft ? '编辑草稿' : '创作游戏'}</h1>
+          <nav className="segmented-tabs" aria-label="创作者导航">
+            <Link to="/studio" className="active" aria-current="page">AI 创作</Link>
+            <Link to="/studio/works">作品管理</Link>
+            <Link to="/me/bookmarks">我的收藏</Link>
+          </nav>
+        </div>
+        <div className="sandbox-pill">
+          <span className="status-dot" aria-hidden="true" />
+          <span>Multi-Agent 安全沙箱构建</span>
+        </div>
       </div>
+
       <div className="studio-layout">
-        <form className="creator-form composer" onSubmit={submit} onChange={() => { submission.current = null; setSaved(false); }}>
-          <div className="form-field">
-            <label htmlFor="game-prompt">游戏创意</label>
-            <textarea id="game-prompt" name="prompt" rows={4} maxLength={4000} value={prompt}
-              onChange={(event) => setPrompt(event.target.value)} disabled={submitting || !editable}
-              placeholder="描述玩法、操作和获胜条件。例如，移动篮子接住星星，30 秒内收集 10 颗。" />
-          </div>
-          {editable && <>
-            <label>附图（可选，最大 5 MiB）<input name="image" type="file" disabled={submitting} accept={imageMediaTypes.join(',')}
-              onChange={(event) => setPendingImage(Boolean(event.target.files?.length))} /></label>
-            {draft?.assetId && <label className="remove-asset">
-              <input type="checkbox" checked={removeAsset} disabled={submitting || pendingImage}
-                onChange={(event) => setRemoveAsset(event.target.checked)} />移除已保存的附图
-            </label>}
-            <small>附图的缩略图会发送给规划模型。发布后，访客可读取游戏包中的图片。</small>
-            {submitError && <p className="form-error" role="alert">{submitError}</p>}
-            {saved && <p className="meta" role="status">草稿已保存。</p>}
-            {saveConflict && <button type="button" className="secondary" disabled={submitting} onClick={() => void readLatest()}>
-              读取最新修订，保留编辑
-            </button>}
-            <div className="form-actions">
-              <button disabled={submitting || dirty || saveConflict}>{submitting ? '处理中…' : '提交创意'}</button>
-              <button className="secondary" value="save" disabled={submitting || saveConflict}>保存草稿</button>
+        <div className="studio-left">
+          <form className="glass-card creator-form composer" onSubmit={submit} onChange={() => { submission.current = null; setSaved(false); }}>
+            <div className="form-field">
+              <label htmlFor="game-prompt">游戏创意</label>
+              <textarea id="game-prompt" name="prompt" rows={4} maxLength={4000} value={prompt}
+                onChange={(event) => setPrompt(event.target.value)} disabled={submitting || !editable}
+                placeholder="描述玩法、操作和获胜条件。例如：移动篮子接住星星，30 秒内收集 10 颗。" />
             </div>
-            {dirty && !saveConflict && <small>保存修改后可以生成游戏。</small>}
-          </>}
-          {draft?.publishedSlug && <Link to={'/play/' + draft.publishedSlug}>打开已发布作品</Link>}
-        </form>
+            {editable && <>
+              <div className="upload-field">
+                <label>附图（可选，最大 5 MiB）
+                  <input name="image" type="file" disabled={submitting} accept={imageMediaTypes.join(',')}
+                    onChange={(event) => onFileSelected(event.target.files?.[0])} />
+                </label>
+              </div>
+              {selectedFile && (
+                <div className="asset-preview-chip">
+                  <img src={selectedFile.url} alt="" />
+                  <span>{selectedFile.name}</span>
+                </div>
+              )}
+              {draft?.assetId && <label className="remove-asset">
+                <input type="checkbox" checked={removeAsset} disabled={submitting || pendingImage}
+                  onChange={(event) => setRemoveAsset(event.target.checked)} />移除已保存的附图
+              </label>}
+              <small>附图的缩略图会发送给规划模型。发布后，访客可读取游戏包中的图片。</small>
+              {submitError && <p className="form-error" role="alert">{submitError}</p>}
+              {saved && <p className="meta" role="status">草稿已保存。</p>}
+              {saveConflict && <button type="button" className="secondary" disabled={submitting} onClick={() => void readLatest()}>
+                读取最新修订，保留编辑
+              </button>}
+              <div className="form-actions">
+                <button disabled={submitting || dirty || saveConflict}>{submitting ? '处理中…' : '提交创意'}</button>
+                <button className="secondary" value="save" disabled={submitting || saveConflict}>保存草稿</button>
+              </div>
+              {dirty && !saveConflict && <small>保存修改后可以生成游戏。</small>}
+            </>}
+            {draft?.publishedSlug && <Link className="action secondary" to={'/play/' + draft.publishedSlug}>打开已发布作品</Link>}
+          </form>
+
+          {jobId && (
+            <JobProgress key={jobId} jobId={jobId} onSessionExpired={onSessionExpired}
+              draftRevision={draft?.revision} inDraft={!!draft}
+              onJobUpdate={setActiveJob} />
+          )}
+        </div>
+
         <section className="studio-preview" aria-labelledby="studio-preview-title">
-          <h2 id="studio-preview-title">生成与预览</h2>
-          {jobId ? <JobProgress key={jobId} jobId={jobId} onSessionExpired={onSessionExpired}
-            draftRevision={draft?.revision} inDraft={!!draft}
-            onPublished={(slug) => setDraft((current) => current && { ...current, publishedSlug: slug })} />
-            : <p className="meta">提交创意后，可在这里查看进度并试玩生成结果。</p>}
+          <div className="preview-header">
+            <h2 id="studio-preview-title">生成与预览</h2>
+            {activeJob?.result && (
+              <span className="meta">独立运行域预览</span>
+            )}
+          </div>
+          {jobId && activeJob?.result ? (
+            <VersionActions key={activeJob.result.versionId} jobId={jobId} version={activeJob.result}
+              onSessionExpired={onSessionExpired}
+              onPublished={(slug) => setDraft((current) => current && { ...current, publishedSlug: slug })} />
+          ) : (
+            <div className="preview-empty">
+              <div style={{ fontSize: '22px' }} aria-hidden="true">✦</div>
+              <p style={{ margin: 0 }}>
+                {jobId
+                  ? (activeJob?.status === 'failed' ? '本次生成未能完成，请调整创意后重新提交。' : 'AI 正在构建你的互动游戏，完成后可在此安全沙箱中即时试玩。')
+                  : '提交创意后，可在这里查看构建进度并在安全沙箱中试玩生成结果。'}
+              </p>
+            </div>
+          )}
         </section>
       </div>
     </main>
   );
 }
 
-function JobProgress({ jobId, onSessionExpired, draftRevision, inDraft, onPublished }: {
-  jobId: string; onSessionExpired: () => void; draftRevision?: number; inDraft: boolean; onPublished: (slug: string) => void;
+function JobProgress({ jobId, onSessionExpired, draftRevision, inDraft, onJobUpdate }: {
+  jobId: string;
+  onSessionExpired: () => void;
+  draftRevision?: number;
+  inDraft: boolean;
+  onJobUpdate: (job: GenerationJob | undefined) => void;
 }) {
   const [job, setJob] = useState<GenerationJob>();
   const [error, setError] = useState('');
 
   useEffect(() => {
+    onJobUpdate(undefined);
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -176,6 +377,7 @@ function JobProgress({ jobId, onSessionExpired, draftRevision, inDraft, onPublis
         if (controller.signal.aborted) return;
         const latest = jobResponse.parse(response);
         setJob(latest);
+        onJobUpdate(latest);
         setError('');
         if (latest.status === 'succeeded' || latest.status === 'failed') return;
       } catch (error) {
@@ -196,34 +398,81 @@ function JobProgress({ jobId, onSessionExpired, draftRevision, inDraft, onPublis
       controller.abort();
       clearTimeout(timer);
     };
-  }, [jobId, onSessionExpired, draftRevision]);
+  }, [jobId, onSessionExpired, draftRevision, onJobUpdate]);
+
+  const progress = job ? deriveStageProgress(job) : null;
 
   return (
-    <section className="job-progress" aria-label="任务进度">
-      <div className="job-details">
-        {error && <p className="form-error" role="alert">{error}</p>}
-        {!job && !error && <p role="status">正在读取任务…</p>}
-        {job && <>
-          <p role="status"><strong>{statuses[job.status]}</strong> · {steps[job.step] ?? job.step}
-            {job.attempts > 0 && <> · 第 {job.attempts} 次领取</>}
+    <section className="glass-card progress-card" aria-label="任务进度">
+      {error && <p className="form-error" role="alert">{error}</p>}
+      {!job && !error && <p className="meta" role="status">正在读取任务…</p>}
+
+      {job && progress && <>
+        <div className="progress-head">
+          <p className="progress-status-line" role="status">
+            <span className={`pulse-dot ${job.status}`} aria-hidden="true" />
+            <strong>{statuses[job.status]}</strong>
+            <span className="meta">· {steps[job.step] ?? job.step}</span>
           </p>
-          {job.error && <p className="form-error" role="status">{job.error.message}</p>}
-        </>}
-        <details className="job-log">
-          <summary>任务日志</summary>
-          <p className="meta">任务 {jobId}</p>
+          <div className="progress-stats">
+            {progress.totalDuration && <span>累计 {progress.totalDuration}</span>}
+            <span className="progress-pct">{progress.percent}%</span>
+          </div>
+        </div>
+
+        <div className="progress-bar-track" aria-hidden="true">
+          <div className={`progress-bar-fill ${job.status}`} style={{ width: `${progress.percent}%` }} />
+        </div>
+
+        <ol className="stage-stepper" aria-label="生成阶段进度">
+          {progress.stages.map((stage) => (
+            <li key={stage.index} className={`stage-item ${stage.status}`}>
+              <span className={`stage-badge-icon ${stage.status}`} aria-hidden="true">
+                {stage.status === 'done' ? '✓'
+                  : stage.status === 'healed' ? '✦'
+                  : stage.status === 'failed' ? '!'
+                  : stage.status === 'active' ? '◌'
+                  : stage.index}
+              </span>
+              <div className="stage-body">
+                <div className="stage-head">
+                  <span className="stage-title">{stage.title}</span>
+                  {stage.durationText && <span className="stage-time">{stage.durationText}</span>}
+                </div>
+                <div className="stage-desc">
+                  <span>{stage.desc}</span>
+                  {stage.repairBadge && <span className="heal-pill">{stage.repairBadge}</span>}
+                </div>
+              </div>
+            </li>
+          ))}
+        </ol>
+
+        {job.error && <p className="form-error" role="status">{job.error.message}</p>}
+      </>}
+
+      <details className="job-log">
+        <summary>
+          <span>任务日志</span>
+          <span className="meta" aria-hidden="true">{job ? `${job.events.length} 条记录 ⌄` : '展开 ⌄'}</span>
+        </summary>
+        <div className="job-log-content">
+          <p className="meta" style={{ margin: 0 }}>任务 {jobId}{job && job.attempts > 0 ? ` · 第 ${job.attempts} 次领取` : ''}</p>
           {job && <p className="chat-message">{job.prompt}</p>}
           {job && job.events.length > 0 && <ol className="job-events" aria-label="任务日志">
             {job.events.map((event, index) => <li key={index}>
               <strong>{event.agent}</strong> {event.summary}
+              {typeof event.durationMs === 'number' && <span className="meta"> ({formatDuration(event.durationMs)})</span>}
             </li>)}
           </ol>}
-        </details>
-      </div>
-      {!inDraft && job?.draftGameId && !job.result?.publication &&
-        <Link to={'/studio/drafts/' + job.draftGameId}>继续编辑草稿</Link>}
-      {job?.result && <VersionActions jobId={jobId} version={job.result} onSessionExpired={onSessionExpired}
-        onPublished={onPublished} />}
+        </div>
+      </details>
+
+      {!inDraft && job?.draftGameId && !job.result?.publication && (
+        <div>
+          <Link className="action secondary" to={'/studio/drafts/' + job.draftGameId}>继续编辑草稿</Link>
+        </div>
+      )}
     </section>
   );
 }
@@ -363,26 +612,44 @@ function VersionActions({ jobId, version, onSessionExpired, onPublished }: {
     }
   }
 
-  if (availability === 'revoked') return <p role="status">这个版本已下架。</p>;
+  if (availability === 'revoked') return <p className="notice" role="status">这个版本已下架。</p>;
 
   return <section className="version-actions" aria-label="游戏版本">
-    {publication && <p role="status">已发布 · <Link to={'/play/' + publication.slug}>打开公开游戏</Link></p>}
-    {!load && <button type="button" disabled={previewLoading} onClick={() => void openPreview()}>
-      {previewLoading ? '正在加载预览…' : previewError ? '重试预览' : '预览游戏'}
-    </button>}
+    {!load && (
+      <div className="preview-empty">
+        <div style={{ fontSize: '22px' }} aria-hidden="true">▷</div>
+        <p style={{ margin: 0 }}>新版本已构建完成，点击下方按钮在隔离沙箱中试玩确认。</p>
+        <button type="button" disabled={previewLoading} onClick={() => void openPreview()}>
+          {previewLoading ? '正在加载预览…' : previewError ? '重试预览' : '预览游戏'}
+        </button>
+      </div>
+    )}
     {previewError && <p className="form-error" role="alert">{previewError}</p>}
     {load && <>
-      <h3>{load.title}</h3>
-      <p className="instructions">{load.instructions}</p>
+      <div>
+        <h3 style={{ marginBottom: '4px' }}>{load.title}</h3>
+        <p className="instructions">{load.instructions}</p>
+      </div>
       <GameFrame key={load.round} entry={load.entry} title={load.title} onReady={markReady}
         onAssetDrawn={markAssetDrawn} onFailure={markFailed} retry={openPreview} renewRound={openPreview} />
       {!publication && previewReady && load.assetCheck && !assetDrawn &&
-        <p role="status">请试玩，等附图显示在画面中后即可发布。</p>}
+        <p className="meta" role="status">请试玩，等附图显示在画面中后即可发布。</p>}
     </>}
-    {!publication && !canPublish && <p className="meta">此版本当前不可发布。</p>}
-    {!publication && canPublish && previewReady && confirmed && <button type="button" disabled={publishing} onClick={() => void publish()}>
-      {publishing ? '发布中…' : '发布'}
-    </button>}
+    <div className="version-dock">
+      <div className="meta" role="status">
+        {publication ? <>已发布 · <Link to={'/play/' + publication.slug}>打开公开游戏</Link></>
+          : !canPublish ? '此版本当前不可发布。'
+          : confirmed ? '试玩已确认，可发布到发现广场'
+          : '完成沙箱试玩预览后即可发布'}
+      </div>
+      <div className="version-dock-btns">
+        {!publication && canPublish && previewReady && confirmed && (
+          <button type="button" disabled={publishing} onClick={() => void publish()}>
+            {publishing ? '发布中…' : '发布'}
+          </button>
+        )}
+      </div>
+    </div>
     {publishError && <p className="form-error" role="alert">{publishError}</p>}
   </section>;
 }

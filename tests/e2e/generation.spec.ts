@@ -94,7 +94,7 @@ test.describe('P3 Responses fixture', () => {
         const url = new URL(r.url());
         if (url.origin === runtime) requests.push({ file: url.pathname.split('/').at(-1) ?? '', mode: 'public', status: r.status() });
       });
-      await guest.goto(origin);
+      await guest.goto(new URL('/discover', origin).href);
       const card = guest.locator('a[href="/play/' + slug + '"]');
       await expect(card).toContainText('彩色竞速');
       await card.click();
