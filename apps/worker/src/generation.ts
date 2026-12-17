@@ -67,7 +67,7 @@ export async function generate(database: Pool, storage: Storage, model: Model, j
       requireWrite(await saveCandidate(database, job, {
         source: candidate, revision: revision ?? reserved, diagnostics: validated ? null : diagnostics,
         digest: validated ? sha256(candidate) : null, validatorVersion: validated ? validatorVersion : null,
-      }, validationEvent(validated)));
+      }, validationEvent(diagnostics)));
     }
 
     while (!validated) {
@@ -106,7 +106,7 @@ export async function generate(database: Pool, storage: Storage, model: Model, j
       requireWrite(await saveCandidate(database, job, {
         source: candidate, revision, diagnostics: validated ? null : diagnostics,
         digest: validated ? sha256(candidate) : null, validatorVersion: validated ? validatorVersion : null,
-      }, validationEvent(validated), coded));
+      }, validationEvent(diagnostics), coded));
     }
 
     if (candidate === null) throw new Error('Validated source is missing');
@@ -142,10 +142,17 @@ export async function generate(database: Pool, storage: Storage, model: Model, j
   }
 }
 
-function validationEvent(passed: boolean): Progress {
+function validationEvent(diagnostics: Diagnostic[]): Progress {
+  const diagnostic = diagnostics[0];
+  let summary = '游戏脚本通过语法、运行协议和素材引用校验。';
+  if (diagnostic) {
+    summary = '脚本未通过校验，本轮记录了 ' + diagnostics.length + ' 条诊断。';
+    if (diagnostics.some(({ code }) => code === 'DRAW_SCOPE')) {
+      summary += ' 绘图调用必须直接写在 render 回调内，辅助函数只接收普通游戏数据。';
+    }
+  }
   return {
-    step: 'validating', agent: 'Validator', type: passed ? 'completed' : 'rejected', durationMs: null,
-    summary: passed ? '游戏脚本通过语法、运行协议和素材引用校验。' : '脚本未通过校验，已记录诊断。',
+    step: 'validating', agent: 'Validator', type: diagnostic ? 'rejected' : 'completed', durationMs: null, summary,
   };
 }
 

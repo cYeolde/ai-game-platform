@@ -36,7 +36,7 @@ const jobErrorMessages: Readonly<Record<string, string>> = {
   MODEL_REFUSED: '模型无法处理这条创意，请调整内容后重试。',
   MODEL_INVALID_RESPONSE: '模型响应格式有误，请重试。',
   PLANNER_INVALID_OUTPUT: '游戏规划格式无效，请根据清晰的操作和胜负条件重新提交。',
-  VALIDATION_FAILED: '脚本经两次修复仍未通过校验，请简化玩法后提交。',
+  VALIDATION_FAILED: '脚本经两次修复仍未通过校验，请重新提交。',
   REPAIR_INTERRUPTED: '最后一次脚本修复中断，请重新提交。',
   PACKAGE_FAILED: '暂时无法构建运行包，请重新提交。',
   PACKAGE_INTEGRITY_FAILED: '运行包未通过存储完整性校验，请重新提交。',

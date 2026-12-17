@@ -23,6 +23,40 @@ describe('generated source', () => {
     expect(validateGame(playable, null)).toMatchObject([{ code: 'ASSET_UNKNOWN' }]);
   });
 
+  it('guides the coder to move drawing calls from helpers back into render', () => {
+    const withDrawHelper = 'function game_drawStar(paint, x) { paint.circle(x, 20, 9, "#FFC84E"); }\n' +
+      playable.replace('draw.clear("#234567");', 'draw.clear("#234567"); game_drawStar(draw, state.x);');
+    expect(validateGame(withDrawHelper, assetId)).toMatchObject([{
+      code: 'DRAW_SCOPE', line: 1, column: 36,
+      message: expect.stringContaining('Move the drawing calls into render'),
+    }, { code: 'DRAW_SCOPE' }]);
+    const withDrawArgument = playable.replace('draw.clear("#234567");', 'draw.clear("#234567"); game_move(draw);');
+    expect(validateGame(withDrawArgument, assetId)).toMatchObject([{ code: 'DRAW_SCOPE' }]);
+    const corrected = playable.replace('draw.clear("#234567");',
+      'draw.clear("#234567"); draw.circle(game_move(state.x), 20, 9, "#FFC84E");');
+    expect(validateGame(corrected, assetId)).toEqual([]);
+  });
+
+  it('collects independent findings while preserving lexical bindings and loop budgets', () => {
+    const invalid = playable
+      .replace('if (input.keys.includes("ArrowRight"))', 'if (input.keys.includes("Enter"))')
+      .replace('if (state.x >= 5)', 'for (let i = 0; i < 128; i++) { break; }\n' +
+        'for (let j = 0; j < 128; j++) { state.x += 1; }\nif (state.x >= 5)')
+      .replace('draw.clear("#234567");', 'const shade = state["color"]; draw.clear(shade); draw.circle(10, 20);');
+    expect(validateGame(invalid, assetId)).toMatchObject([
+      { code: 'UNSUPPORTED_INPUT_KEY', line: 4 },
+      { code: 'STATEMENT_FORBIDDEN', line: 5, message: expect.stringContaining('if guard') },
+      { code: 'PROPERTY_FORBIDDEN', line: 8, message: expect.stringContaining('dot notation') },
+      { code: 'CALL_ARITY', line: 8, message: expect.stringContaining('4 arguments') },
+    ]);
+  });
+
+  it('caps AST diagnostics and reports a syntax failure before AST checks', () => {
+    const invalid = playable.replace('draw.clear("#234567");', 'draw.circle(10, 20); '.repeat(20));
+    expect(validateGame(invalid, assetId)).toHaveLength(12);
+    expect(validateGame('const = ;\n' + invalid, assetId)).toMatchObject([{ code: 'INVALID_SYNTAX' }]);
+  });
+
   it.each([
     ['let x = ;', 'INVALID_SYNTAX'],
     ['defineGame({});', 'REGISTRATION'],
@@ -64,15 +98,17 @@ describe('Responses integration', () => {
     const plan = await model.plan('图片里的物体当作玩家', {
       id: assetId, mediaType: 'image/png', width: 32, height: 32, thumbnail: Buffer.from('test-thumbnail'),
     }, signal);
-    const diagnostics = [{ code: 'REGISTRATION', line: 1, column: 1, message: 'Register once.' }];
-    const code = await model.code(plan.value, signal, { source: 'bad source', diagnostics });
+    const invalid = playable.replace('ArrowRight', 'Enter').replace('draw.clear("#234567")', 'draw.circle(10, 20)');
+    const diagnostics = validateGame(invalid, assetId);
+    expect(diagnostics.map(({ code }) => code)).toEqual(['UNSUPPORTED_INPUT_KEY', 'CALL_ARITY']);
+    const code = await model.code(plan.value, signal, { source: invalid, diagnostics });
     expect(plan.value).toEqual(design);
     expect(inputs[0]).toMatchObject({ store: false, input: [{ content: [
       { type: 'input_text' }, { type: 'input_image', image_url: expect.stringMatching(/^data:image\/webp;base64,/) },
     ] }] });
     const coding = inputs[1]?.input[0]?.content;
     expect(coding).toHaveLength(1);
-    expect(JSON.parse(coding?.[0]?.text ?? '')).toEqual({ design, repair: { source: 'bad source', diagnostics } });
+    expect(JSON.parse(coding?.[0]?.text ?? '')).toEqual({ design, repair: { source: invalid, diagnostics } });
     expect(code).toMatchObject({ value: playable, usage: { inputTokens: 9, outputTokens: 10 } });
   });
 
