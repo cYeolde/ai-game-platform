@@ -25,7 +25,7 @@ function trackRound(game: GameDetail) {
   };
 }
 
-export function Play({ slug }: { slug: string }) {
+export function Play({ slug, nextSlug }: { slug: string; nextSlug?: string }) {
   const [attempt, setAttempt] = useState(0);
   const [load, setLoad] = useState<GameLoad>({ phase: 'loading' });
 
@@ -62,17 +62,27 @@ export function Play({ slug }: { slug: string }) {
 
   return (
     <main className="container play-page">
-      <Link className="back-link" to="/">← 返回首页</Link>
+      <Link className="back-link" to="/"><span aria-hidden="true">← </span>返回首页</Link>
       <h1>{load.phase === 'loaded' ? load.game.title : '游玩'}</h1>
-      {load.phase === 'loading' && <div className="notice" role="status">正在加载游戏…</div>}
-      {load.phase === 'failed' && <LoadError retry={retry} code={load.code} />}
-      {load.phase === 'loaded' && <>
-        <p className="instructions">{load.game.instructions}</p>
-        <GameFrame entry={load.entry} title={load.game.title} retry={retry} renewRound={retry}
-          onReady={() => load.report({ eventType: 'load_ready', durationMs: Math.round(performance.now() - load.startedAt) })}
-          onFailure={(errorCode) => load.report({ eventType: 'load_error', errorCode })}
-          onGameOver={() => load.report({ eventType: 'game_over' })} />
-      </>}
+      <div className="play-layout">
+        <div className="play-canvas">
+          {load.phase === 'loading' && <div className="stage-placeholder" role="status">正在加载游戏…</div>}
+          {load.phase === 'failed' && <LoadError retry={retry} code={load.code} />}
+          {load.phase === 'loaded' && <GameFrame entry={load.entry} title={load.game.title} retry={retry} renewRound={retry}
+            onReady={() => load.report({ eventType: 'load_ready', durationMs: Math.round(performance.now() - load.startedAt) })}
+            onFailure={(errorCode) => load.report({ eventType: 'load_error', errorCode })}
+            onGameOver={() => load.report({ eventType: 'game_over' })} />}
+        </div>
+        {(load.phase === 'loaded' || nextSlug) && <aside className="play-guide" aria-label="游玩指南">
+          {load.phase === 'loaded' && <>
+            <h2>怎么玩</h2>
+            <p className="instructions">{load.game.instructions}</p>
+          </>}
+          {nextSlug && <Link className="action secondary" to={`/play/${nextSlug}`} state={{ fromDiscover: true }}>
+            下一款 <span aria-hidden="true">→</span>
+          </Link>}
+        </aside>}
+      </div>
     </main>
   );
 }

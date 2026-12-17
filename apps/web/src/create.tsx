@@ -53,10 +53,9 @@ export function Create({ onSessionExpired }: { onSessionExpired: () => void }) {
   }
 
   return (
-    <main className="container account-layout">
-      <section className="account-panel create-panel" aria-labelledby="create-title">
-        <h1 id="create-title">创作游戏</h1>
-        {jobId && <JobProgress key={jobId} jobId={jobId} onSessionExpired={onSessionExpired} />}
+    <main className="container studio-page">
+      <h1>创作游戏</h1>
+      <div className="studio-layout">
         <form className="creator-form composer" onSubmit={submit} onChange={() => { submission.current = null; }}>
           <label>游戏创意<textarea name="prompt" rows={4} maxLength={4000} required disabled={submitting}
             placeholder="描述玩法、操作和获胜条件。例如，移动篮子接住星星，30 秒内收集 10 颗。" /></label>
@@ -65,7 +64,12 @@ export function Create({ onSessionExpired }: { onSessionExpired: () => void }) {
           {submitError && <p className="form-error" role="alert">{submitError}</p>}
           <button disabled={submitting}>{submitting ? '提交中…' : '提交创意'}</button>
         </form>
-      </section>
+        <section className="studio-preview" aria-labelledby="studio-preview-title">
+          <h2 id="studio-preview-title">生成与预览</h2>
+          {jobId ? <JobProgress key={jobId} jobId={jobId} onSessionExpired={onSessionExpired} />
+            : <p className="meta">提交创意后，可在这里查看进度并试玩生成结果。</p>}
+        </section>
+      </div>
     </main>
   );
 }
@@ -108,22 +112,25 @@ function JobProgress({ jobId, onSessionExpired }: { jobId: string; onSessionExpi
 
   return (
     <section className="job-progress" aria-label="任务进度">
-      {job && <p className="chat-message">{job.prompt}</p>}
       <div className="job-details">
-        <p className="job-id">任务 {jobId}</p>
         {error && <p className="form-error" role="alert">{error}</p>}
         {!job && !error && <p role="status">正在读取任务…</p>}
         {job && <>
           <p role="status"><strong>{statuses[job.status]}</strong> · {steps[job.step] ?? job.step}
             {job.attempts > 0 && <> · 第 {job.attempts} 次领取</>}
           </p>
-          {job.events.length > 0 && <ol className="job-events" aria-label="任务日志">
-            {job.events.map((event, index) => <li key={index}>
-              <span>{event.agent}</span> {event.summary}
-            </li>)}
-          </ol>}
           {job.error && <p className="form-error" role="status">{job.error.message}</p>}
         </>}
+        <details className="job-log">
+          <summary>任务日志</summary>
+          <p className="meta">任务 {jobId}</p>
+          {job && <p className="chat-message">{job.prompt}</p>}
+          {job && job.events.length > 0 && <ol className="job-events" aria-label="任务日志">
+            {job.events.map((event, index) => <li key={index}>
+              <strong>{event.agent}</strong> {event.summary}
+            </li>)}
+          </ol>}
+        </details>
       </div>
       {job?.result && <VersionActions jobId={jobId} version={job.result} onSessionExpired={onSessionExpired} />}
     </section>
@@ -260,14 +267,14 @@ function VersionActions({ jobId, version, onSessionExpired }: {
 
   if (availability === 'revoked') return <p role="status">这个版本已下架。</p>;
 
-  return <section className="job-details" aria-label="游戏版本">
+  return <section className="version-actions" aria-label="游戏版本">
     {publication && <p role="status">已发布 · <Link to={'/play/' + publication.slug}>打开公开游戏</Link></p>}
     {!load && <button type="button" disabled={previewLoading} onClick={() => void openPreview()}>
       {previewLoading ? '正在加载预览…' : previewError ? '重试预览' : '预览游戏'}
     </button>}
     {previewError && <p className="form-error" role="alert">{previewError}</p>}
     {load && <>
-      <h2>{load.title}</h2>
+      <h3>{load.title}</h3>
       <p className="instructions">{load.instructions}</p>
       <GameFrame key={load.round} entry={load.entry} title={load.title} onReady={markReady}
         onAssetDrawn={markAssetDrawn} onFailure={markFailed} retry={openPreview} renewRound={openPreview} />

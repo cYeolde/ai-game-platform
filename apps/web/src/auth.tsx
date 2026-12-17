@@ -15,8 +15,8 @@ export function AuthForm({ register, user, sessionError, onSession }: {
   const [error, setError] = useState('');
   const navigate = useNavigate();
   const location = useLocation();
-  const to = typeof location.state?.from === 'string' && /^\/create(?:\?|$)/.test(location.state.from)
-    ? location.state.from : '/create';
+  const to = typeof location.state?.from === 'string' && /^\/(?:create|studio)(?:\?|$)/.test(location.state.from)
+    ? location.state.from : '/studio';
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -46,6 +46,10 @@ export function AuthForm({ register, user, sessionError, onSession }: {
     <main className="container account-layout">
       <section className="account-panel" aria-labelledby="account-title">
         <h1 id="account-title">{title}</h1>
+        <nav className="auth-tabs" aria-label="登录或注册">
+          <Link to="/login" state={location.state} aria-current={!register ? 'page' : undefined}>登录</Link>
+          <Link to="/register" state={location.state} aria-current={register ? 'page' : undefined}>注册</Link>
+        </nav>
         <form className="creator-form" onSubmit={submit}>
           {register && <label>昵称<input name="displayName" autoComplete="nickname" required maxLength={40} /></label>}
           <label>邮箱<input name="email" type="email" autoComplete="email" required maxLength={254} /></label>
@@ -54,7 +58,6 @@ export function AuthForm({ register, user, sessionError, onSession }: {
           {error && <p className="form-error" role="alert">{error}</p>}
           <button disabled={busy}>{busy ? '提交中…' : title}</button>
         </form>
-        <Link to={register ? '/login' : '/register'} state={location.state}>{register ? '已有账号？登录' : '还没有账号？注册'}</Link>
       </section>
     </main>
   );

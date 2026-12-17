@@ -128,8 +128,8 @@ function GameRound({ entry, title, retry, restart, onReady, onFailure, onGameOve
       </div>}
     </div>
     {status.phase === 'ready' && <div className="play-actions">
-      <span role="status">游戏已就绪 · 点击画面后可用键盘操作</span>
-      <button type="button" onClick={restart}>重新开始</button>
+      <p role="status">游戏已就绪<span className="keyboard-hint"> · 点击画面后可用键盘操作</span></p>
+      <button className="secondary" type="button" onClick={restart}>重新开始</button>
     </div>}
   </section>;
 }

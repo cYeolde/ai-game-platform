@@ -1,0 +1,45 @@
+{
+  "model": "real Responses",
+  "title": "彩色货仓",
+  "outcome": "挑战成功\n\n收齐了！3/3\n\n得分 3",
+  "jobId": "8e3510b0-cf3b-4f0d-bfdd-47dee374a526",
+  "gameId": "89784e12-15b5-4efc-8be0-1fc7ac66eb5e",
+  "versionId": "9eca0ba6-92b8-4990-8589-017c5ba06b3a",
+  "publishedAt": "2026-12-17T09:03:54.963Z",
+  "completedAgents": [
+    "Worker",
+    "Planner",
+    "Coder",
+    "Validator"
+  ],
+  "runtimeRequests": [
+    {
+      "path": "/games/89784e12-15b5-4efc-8be0-1fc7ac66eb5e/versions/9eca0ba6-92b8-4990-8589-017c5ba06b3a/cover.webp",
+      "status": 200
+    },
+    {
+      "path": "/games/89784e12-15b5-4efc-8be0-1fc7ac66eb5e/versions/9eca0ba6-92b8-4990-8589-017c5ba06b3a/manifest.json",
+      "status": 200
+    },
+    {
+      "path": "/games/89784e12-15b5-4efc-8be0-1fc7ac66eb5e/versions/9eca0ba6-92b8-4990-8589-017c5ba06b3a/index.html",
+      "status": 200
+    },
+    {
+      "path": "/games/89784e12-15b5-4efc-8be0-1fc7ac66eb5e/versions/9eca0ba6-92b8-4990-8589-017c5ba06b3a/runtime.css",
+      "status": 200
+    },
+    {
+      "path": "/games/89784e12-15b5-4efc-8be0-1fc7ac66eb5e/versions/9eca0ba6-92b8-4990-8589-017c5ba06b3a/runtime-shell.js",
+      "status": 200
+    },
+    {
+      "path": "/games/89784e12-15b5-4efc-8be0-1fc7ac66eb5e/versions/9eca0ba6-92b8-4990-8589-017c5ba06b3a/assets/d70eb45e-ece7-43f2-bd95-189659bef360.png",
+      "status": 200
+    },
+    {
+      "path": "/games/89784e12-15b5-4efc-8be0-1fc7ac66eb5e/versions/9eca0ba6-92b8-4990-8589-017c5ba06b3a/game.js",
+      "status": 200
+    }
+  ]
+}

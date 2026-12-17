@@ -22,9 +22,9 @@ async function createAccount(request: APIRequestContext) {
 }
 
 test('creator registers, resumes a real job, signs out, and logs in again', async ({ page, context, playwright }, testInfo) => {
-  await page.goto('/create');
+  await page.goto('/studio');
   await expect(page).toHaveURL(/\/login$/);
-  await page.getByRole('link', { name: '还没有账号？注册' }).click();
+  await page.getByRole('link', { name: '注册', exact: true }).click();
   const account = credentials();
   await page.getByLabel('昵称').fill(account.displayName);
   await page.getByLabel('邮箱').fill(account.email.toUpperCase());
@@ -32,6 +32,7 @@ test('creator registers, resumes a real job, signs out, and logs in again', asyn
   await page.getByRole('button', { name: '注册', exact: true }).click();
 
   await expect(page.getByRole('heading', { name: '创作游戏' })).toBeVisible();
+  await expect(page).toHaveURL(/\/studio$/);
   const sessionCookie = (await context.cookies()).find((cookie) => cookie.name === 'game_session');
   expect(sessionCookie).toMatchObject({ httpOnly: true, sameSite: 'Strict' });
   expect(await page.evaluate(() => document.cookie)).not.toContain('game_session');
@@ -45,9 +46,11 @@ test('creator registers, resumes a real job, signs out, and logs in again', asyn
   const response = await accepted;
   expect(response.status()).toBe(202);
   const { jobId } = jobAccepted.parse(await response.json());
-  await expect(page).toHaveURL(new RegExp(`/create\\?job=${jobId}$`));
+  await expect(page).toHaveURL(new RegExp(`/studio\\?job=${jobId}$`));
+  await page.getByText('任务日志', { exact: true }).click();
   await expect(page.getByText('已从对象存储读取图片并核对校验摘要。')).toBeVisible();
-  await page.reload();
+  await page.goto(`/create?job=${jobId}`);
+  await page.getByText('任务日志', { exact: true }).click();
   await expect(page.getByText(prompt, { exact: true })).toBeVisible();
   await expect(page.getByRole('list', { name: '任务日志' })).toContainText('已从对象存储读取图片并核对校验摘要。');
   await page.screenshot({ path: testInfo.outputPath('create-job.png') });
@@ -77,6 +80,7 @@ test('creator registers, resumes a real job, signs out, and logs in again', asyn
   await page.getByLabel('密码').fill(account.password);
   await page.getByRole('button', { name: '登录', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/create\\?job=${jobId}$`));
+  await page.getByText('任务日志', { exact: true }).click();
   await expect(page.getByText(prompt, { exact: true })).toBeVisible();
 });
 

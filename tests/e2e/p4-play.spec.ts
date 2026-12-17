@@ -21,7 +21,9 @@ test('seeded visitor plays both added samples and records a new round on restart
   await page.goto('/');
   await expect(page.getByRole('link', { name: /星星接力/ })).toBeVisible();
   const warehouseCard = page.getByRole('link', { name: new RegExp(warehouse) });
-  await expect(warehouseCard).toContainText('由 Create 生成');
+  const warehouseArticle = page.getByRole('article').filter({ has: warehouseCard });
+  await warehouseArticle.getByText('作品信息', { exact: true }).click();
+  await expect(warehouseArticle.getByText('由 Create 生成')).toBeVisible();
   await expect(page.getByRole('link', { name: new RegExp(maze) })).toBeVisible();
   await page.screenshot({ path: info.outputPath('home-three-samples.png') });
   await warehouseCard.click();

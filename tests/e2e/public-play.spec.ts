@@ -21,7 +21,10 @@ test('visitor loads the MinIO package, catches a star, restarts, and exits', asy
   expect((await list).status()).toBe(200);
   const card = page.getByRole('link', { name: new RegExp(gameTitle) });
   await expect(card).toContainText('街机工坊');
-  await expect(card.locator('time')).toHaveAttribute('datetime', /^\d{4}-\d{2}-\d{2}T/);
+  const article = page.getByRole('article').filter({ has: card });
+  await article.getByText('作品信息', { exact: true }).click();
+  await expect(article.locator('time')).toBeVisible();
+  await expect(article.locator('time')).toHaveAttribute('datetime', /^\d{4}-\d{2}-\d{2}T/);
   await expect.poll(() => card.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
   await page.screenshot({ path: testInfo.outputPath('home.png') });
   await card.click();
@@ -80,4 +83,42 @@ test('Play recovers after the browser loses its manifest request', async ({ page
   await expect(page.getByRole('alert')).toContainText('游戏加载失败');
   await page.getByRole('button', { name: '重试' }).click();
   await expect(page.getByText('游戏已就绪')).toBeVisible();
+});
+
+test('mobile visitors can switch games and return to their place in Discover', async ({ browser }, testInfo) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  try {
+    const page = await context.newPage();
+    await page.goto('/');
+    const cards = page.getByRole('link', { name: /开始玩/ });
+    await expect(cards.nth(2)).toBeVisible();
+    await expect(cards.first().locator('img')).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath('discover-mobile.png') });
+    const card = cards.nth(1);
+    const nextPath = await cards.nth(2).getAttribute('href');
+    await card.evaluate((element) => element.scrollIntoView({ block: 'start' }));
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    const cardTop = (await card.boundingBox())!.y;
+    await card.tap();
+    await expect(page.getByText('游戏已就绪')).toBeVisible();
+    const frame = page.locator('iframe');
+    await expect(frame).toHaveCount(1);
+    const canvas = frame.contentFrame().locator('canvas');
+    await canvas.tap();
+    await expect(canvas).toBeFocused();
+    const firstEntry = await frame.getAttribute('src');
+    await page.getByRole('link', { name: '下一款' }).tap();
+    expect(new URL(page.url()).pathname).toBe(nextPath);
+    await expect(page.getByText('游戏已就绪')).toBeVisible();
+    await expect(frame).toHaveCount(1);
+    await expect(frame).not.toHaveAttribute('src', firstEntry ?? '');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    await page.screenshot({ path: testInfo.outputPath('play-mobile.png') });
+    await page.getByRole('link', { name: '返回首页' }).tap();
+    await expect(card).toBeFocused();
+    expect((await card.boundingBox())!.y).toBeCloseTo(cardTop, 0);
+    await expect(frame).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
 });

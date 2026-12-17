@@ -2,7 +2,7 @@
 
 ## 规格与技术栈
 
-- `docs/SPEC.md` 是唯一的过程开发规格书。题面要求以 `面试作业.md` 为准，阶段通过条件见 SPEC 末尾的 P0–P5 表。
+- `docs/SPEC.md` 是唯一的开发规格书。`面试作业.md` 定义 MVP 验收基线，历史进度见 SPEC 的 P0–P5 表，产品迭代按 SPEC 的当前范围与阶段验收执行。
 - 使用 Node.js 22+、npm workspaces 和 TypeScript。Web 使用 React、Vite，API 与独立 Runtime HTTP 服务使用 Fastify、Zod。
 - 数据使用 PostgreSQL 和版本化 SQL 迁移。业务会话使用服务端会话与 HttpOnly Cookie。Worker 通过 PostgreSQL 领取任务并记录阶段。
 - 模型使用 OpenAI Responses API 适配器。Planner 与 Coder 分开调用，Coder 生成 `game.js`，Acorn AST Validator 校验。失败回传结构化错误，最多修复两次。
@@ -13,8 +13,8 @@
 
 | 路径 | 职责 |
 | --- | --- |
-| `apps/web/` | Home、Play、Create 和认证 UI |
-| `apps/api/` | Auth、素材、任务、游戏、发布及埋点 API |
+| `apps/web/` | 游戏发现、游玩、创作者中心、作品管理、个人收藏和认证 UI |
+| `apps/api/` | Auth、素材、任务、游戏、发布、埋点及 SPEC 规定的草稿与互动 API |
 | `apps/worker/` | 任务领取、Agent 编排、Validator、打包及上传 |
 | `apps/runtime/` | 独立运行域、预览鉴权、对象读取和安全响应头 |
 | `packages/runtime-shell/`、`packages/contracts/` | 可信 Canvas Shell、共享运行与接口协议 |
@@ -29,7 +29,7 @@
 2. 禁止把 Create 简化为单次黑盒调用、纯假数据或固定填表模板。Agent 必须有独立阶段及可追踪的交接产物。
 3. 禁止放开 iframe 无限制执行。必须使用 `sandbox="allow-scripts"`、独立运行域和严格 CSP，生成 JS 必须经 Validator 通过后打包。
 4. 禁止在错误时偷偷切换 Mock、降级或跳过校验。局部 Mock 只能显式启用并注明模拟范围与验证证据。
-5. 禁止未经用户确认开发搜索、点赞、收藏、Remix、真实 OAuth 等范围外功能。优先打通两条题面用户旅程。OAuth 设计仍属必交文档。
+5. 按 SPEC 当前产品迭代范围安排页面、草稿、作品管理、点赞和收藏。新增范围须经用户确认。以两条题面用户旅程为回归基线。OAuth 设计仍属必交文档。
 
 ## 验证命令
 

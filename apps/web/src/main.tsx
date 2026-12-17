@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import type { RefObject } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
+import { BrowserRouter, Link, NavLink, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { z } from 'zod';
 import { gameCardSchema } from '../../../packages/contracts/src/play.js';
 import type { GameCard } from '../../../packages/contracts/src/play.js';
@@ -12,10 +13,13 @@ import { Create } from './create.js';
 import { Play } from './play.js';
 import './styles.css';
 
-function Home() {
+type DiscoveryVisit = { slugs: string[]; cardTop: number; openedSlug: string };
+
+function Home({ visit }: { visit: RefObject<DiscoveryVisit | null> }) {
   const [games, setGames] = useState<GameCard[]>();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const returnVisit = useRef(visit.current);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -25,48 +29,86 @@ function Home() {
     return () => controller.abort();
   }, [attempt]);
 
+  useLayoutEffect(() => {
+    const previous = returnVisit.current;
+    if (!games || !previous) return;
+    const card = document.getElementById(`game-${previous.openedSlug}`);
+    if (card) {
+      window.scrollBy(0, card.getBoundingClientRect().top - previous.cardTop);
+      card.focus({ preventScroll: true });
+    }
+    returnVisit.current = null;
+  }, [games]);
+
+  function rememberGame(slug: string, cardTop: number) {
+    if (games) visit.current = { slugs: games.map((game) => game.slug), cardTop, openedSlug: slug };
+  }
+
   return (
-    <main className="container">
-      <h1>发现游戏</h1>
+    <main className="container discovery">
+      <div className="discovery-heading"><h1>发现游戏</h1></div>
       {failed ? (
         <div className="notice" role="alert">
           <p>暂时无法加载游戏。</p>
           <button onClick={() => { setFailed(false); setAttempt(attempt + 1); }}>重试</button>
         </div>
-      ) : !games ? <p role="status">正在加载游戏…</p>
-        : games.length === 0 ? <p>暂无已发布的游戏。</p>
-        : <div className="game-grid">{games.map((game) => <GameTile key={game.id} game={game} />)}</div>}
+      ) : !games ? <p className="notice" role="status">正在加载游戏…</p>
+        : games.length === 0 ? <p className="notice">暂无已发布的游戏。</p>
+        : <div className="game-feed">{games.map((game, index) => <GameTile key={game.id} game={game}
+          eager={index === 0} onOpen={(cardTop) => rememberGame(game.slug, cardTop)} />)}</div>}
     </main>
   );
 }
 
-function GameTile({ game }: { game: GameCard }) {
-  const [missingCover, setMissingCover] = useState(false);
+function GameTile({ game, eager, onOpen }: { game: GameCard; eager: boolean; onOpen: (cardTop: number) => void }) {
+  const [missingCoverUrl, setMissingCoverUrl] = useState<string>();
+  const label = useId();
+  const actionLabel = useId();
   return (
     <article className="game-card">
-      <Link className="card-link" to={`/play/${game.slug}`}>
-        <div className="cover" style={{ backgroundColor: game.themeColor }}>{missingCover
+      <Link id={`game-${game.slug}`} className="card-link" to={`/play/${game.slug}`} state={{ fromDiscover: true }}
+        aria-labelledby={`${label} ${actionLabel}`} onClick={(event) => onOpen(event.currentTarget.getBoundingClientRect().top)}>
+        <div className="cover" style={{ backgroundColor: game.themeColor }}>{missingCoverUrl === game.coverUrl
           ? <span aria-hidden="true">{game.title}</span>
-          : <img src={game.coverUrl} alt="" onError={() => setMissingCover(true)} />}</div>
+          : <img src={game.coverUrl} alt="" loading={eager ? 'eager' : 'lazy'}
+            onError={() => setMissingCoverUrl(game.coverUrl)} />}</div>
         <div className="card-content">
-          <h2>{game.title}</h2>
-          <p className="meta">作者 {game.author} · <time dateTime={game.publishedAt}>
+          <div className="card-byline">
+            <h2 id={label}>{game.title}</h2>
+            <p className="meta">{game.author}</p>
+          </div>
+          <span id={actionLabel} className="action">开始玩 <span aria-hidden="true">↗</span></span>
+        </div>
+      </Link>
+      <details className="card-details">
+        <summary>作品信息</summary>
+        <div className="card-details-body">
+          <p>{game.description}</p>
+          <p className="meta">发布于 <time dateTime={game.publishedAt}>
             {new Date(game.publishedAt).toLocaleDateString('zh-CN')}
           </time></p>
-          <p>{game.description}</p>
           <ul className="tags" aria-label="游戏标签">
             {game.createSample && <li>由 Create 生成</li>}
             {game.tags.map((tag) => <li key={tag}>{tag}</li>)}
           </ul>
         </div>
-      </Link>
+      </details>
     </article>
   );
 }
 
-function PlayRoute() {
+function PlayRoute({ visit }: { visit: RefObject<DiscoveryVisit | null> }) {
   const { slug = '' } = useParams();
-  return <Play key={slug} slug={slug} />;
+  const location = useLocation();
+  const slugs = location.state?.fromDiscover === true ? visit.current?.slugs : undefined;
+  const index = slugs?.indexOf(slug) ?? -1;
+  return <Play key={slug} slug={slug} nextSlug={index >= 0 ? slugs?.[index + 1] : undefined} />;
+}
+
+function ResetScroll() {
+  const { pathname } = useLocation();
+  useLayoutEffect(() => { window.scrollTo(0, 0); }, [pathname]);
+  return null;
 }
 
 function CreateGate({ user, error, retry, onSessionExpired }: {
@@ -83,6 +125,7 @@ function CreateGate({ user, error, retry, onSessionExpired }: {
 }
 
 function App() {
+  const discoveryVisit = useRef<DiscoveryVisit | null>(null);
   const [user, setUser] = useState<SessionUser | null>();
   const [sessionError, setSessionError] = useState('');
   const [sessionCheck, setSessionCheck] = useState(0);
@@ -122,26 +165,36 @@ function App() {
     }
   }
 
+  function openDiscovery() {
+    discoveryVisit.current = null;
+    window.scrollTo(0, 0);
+  }
+
   return (
     <BrowserRouter>
+      <ResetScroll />
       <header className="site-header">
-        <nav className="container" aria-label="主导航">
-          <Link className="brand" to="/"><span aria-hidden="true">✦</span> 游乐场</Link>
+        <nav className="container site-nav" aria-label="主导航">
+          <Link className="brand" to="/" onClick={openDiscovery}><span aria-hidden="true">✦</span> 游乐场</Link>
+          <div className="main-nav">
+            <NavLink to="/" end onClick={openDiscovery}>发现</NavLink>
+            <NavLink to="/studio">创作</NavLink>
+          </div>
           <div className="account-nav">
-            <Link to="/create">创作</Link>
             {user ? <>
               <span className="account-name">{user.displayName}</span>
-              <button disabled={loggingOut} onClick={() => void logout()}>退出登录</button>
-            </> : <Link to="/login">登录</Link>}
+              <button className="secondary" disabled={loggingOut} onClick={() => void logout()}>退出登录</button>
+            </> : <Link className="action" to="/login">登录</Link>}
           </div>
         </nav>
         {logoutError && <p className="container form-error" role="alert">{logoutError}</p>}
       </header>
       <Routes>
-        <Route path="/" element={<Home />} />
-        <Route path="/play/:slug" element={<PlayRoute />} />
+        <Route path="/" element={<Home visit={discoveryVisit} />} />
+        <Route path="/play/:slug" element={<PlayRoute visit={discoveryVisit} />} />
         <Route path="/login" element={<AuthForm key="login" register={false} user={user} sessionError={sessionError} onSession={startSession} />} />
         <Route path="/register" element={<AuthForm key="register" register user={user} sessionError={sessionError} onSession={startSession} />} />
+        <Route path="/studio" element={<CreateGate user={user} error={sessionError} retry={restoreSession} onSessionExpired={endSession} />} />
         <Route path="/create" element={<CreateGate user={user} error={sessionError} retry={restoreSession} onSessionExpired={endSession} />} />
         <Route path="*" element={<main className="container"><h1>页面不存在</h1><Link to="/">返回首页</Link></main>} />
       </Routes>
