@@ -51,7 +51,7 @@ test('creator registers, resumes a real job, signs out, and logs in again', asyn
   await expect(page.getByText('已从对象存储读取图片并核对校验摘要。')).toBeVisible();
   await page.goto(`/create?job=${jobId}`);
   await page.getByText('任务日志', { exact: true }).click();
-  await expect(page.getByText(prompt, { exact: true })).toBeVisible();
+  await expect(page.locator('details.job-log').getByText(prompt, { exact: true })).toBeVisible();
   await expect(page.getByRole('list', { name: '任务日志' })).toContainText('已从对象存储读取图片并核对校验摘要。');
   await page.screenshot({ path: testInfo.outputPath('create-job.png') });
   const job = jobResponse.parse(await (await page.request.get('/api/jobs/' + jobId)).json());
@@ -81,7 +81,7 @@ test('creator registers, resumes a real job, signs out, and logs in again', asyn
   await page.getByRole('button', { name: '登录', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/create\\?job=${jobId}$`));
   await page.getByText('任务日志', { exact: true }).click();
-  await expect(page.getByText(prompt, { exact: true })).toBeVisible();
+  await expect(page.locator('details.job-log').getByText(prompt, { exact: true })).toBeVisible();
 });
 
 test('assets and jobs enforce access, input limits, and account boundaries', async ({ request, playwright, baseURL }) => {

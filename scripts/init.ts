@@ -22,6 +22,8 @@ const sampleSchema = z.strictObject({
     hashes: z.record(z.string(), z.string().regex(/^[a-f0-9]{64}$/)),
   }).optional(),
 });
+// Earlier installations of the two hand-written samples contain these original Shell bytes.
+const earlierSampleShellSha256 = '6bfebc359f19fecbf42db512a627928c2ff9c683ccab3e86812cdf9ab6cad2da';
 const previousSeedVersionIds = [
   '20000000-0000-4000-8000-000000000001',
   '20000000-0000-4000-8000-000000000002',
@@ -86,7 +88,9 @@ async function seedSample(connection: PoolClient, folder: string) {
     return { path, bytes };
   }));
   for (const { path, bytes } of files) {
-    await ensureObject(prefix + path, bytes, objectContentType(path));
+    const historicalShell = path === 'runtime-shell.js' && !sample.archive &&
+      (sample.slug === 'lighthouse-maze' || sample.slug === 'star-catcher');
+    await ensureObject(prefix + path, bytes, objectContentType(path), historicalShell ? earlierSampleShellSha256 : undefined);
   }
 
   await connection.query('BEGIN');
@@ -143,13 +147,15 @@ async function readObject(key: string) {
   }
 }
 
-async function ensureObject(key: string, body: Buffer, contentType: string | undefined) {
+async function ensureObject(key: string, body: Buffer, contentType: string | undefined, historicalSha256?: string) {
   let stored = await readObject(key);
   if (!stored) {
     await client.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: body, ContentType: contentType, IfNoneMatch: '*' }));
     stored = await readObject(key);
   }
-  if (!stored?.equals(body)) throw new Error(`Seed object does not match versioned source: ${key}`);
+  if (stored?.equals(body)) return;
+  if (stored && historicalSha256 && createHash('sha256').update(stored).digest('hex') === historicalSha256) return;
+  throw new Error(`Seed object does not match versioned source: ${key}`);
 }
 
 try {

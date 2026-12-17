@@ -87,3 +87,9 @@ docker compose exec -T api npm run revoke-version -- GAME_ID VERSION_ID "下架�
 ```
 
 [P3 验收记录](docs/evidence/p3/README.md)记录浏览器联调、失败用例和真实模型复跑步骤。
+
+## 多轮版本迭代
+
+在创作者中心打开作品，选定一个就绪版本并提交修改需求。新版本生成后，可切换预览、更新线上版本或重新发布历史版本。Remix 通过带幂等键的任务 API 发起，生成的作品进入作者工作区。
+
+验收命令和结果见[多轮版本迭代验收](docs/evidence/version-iteration/README.md)。`MODEL_PRICING_JSON` 可选，填写匹配的模型名、费率表版本及每百万 Token 的美元单价，例如 `{"model":"model-name","version":"2026-12","inputPerMillionUsd":1,"outputPerMillionUsd":3}`。界面会标注估价的覆盖情况。

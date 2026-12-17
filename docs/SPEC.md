@@ -217,7 +217,7 @@ Node.js 22+ 下，将 `OPENAI_API_KEY`、`OPENAI_BASE_URL` 和 `OPENAI_MODEL` �
 | 2 · Runtime 与 Smoke | 隔离 Smoke 服务经 Unix socket 健康检查。`justPressed` 按帧生效。真实 AST 通过的固定坏候选被 Smoke 拒绝，修复候选重新通过两道校验，交替失败合计最多修复两次。三个旧样例仍可玩。 | ☑ [实际结果](evidence/version-iteration/README.md) |
 | 3 · API 与 Studio | 登录创作、v1 发布、v2 及 v3 迭代、历史预览与回滚、另一用户访问拒绝、并发冲突、重复提交及重试幂等通过。验证草稿 v2 首发、Remix v1 首发和过时 `create` 草稿版本拒绝发布。访客通过原 slug 读取当前包，旧包宽限及撤销行为可验证。 | ☑ [实际结果](evidence/version-iteration/README.md) |
 | 4 · 真实模型与故障注入 | 独立运行真实 Responses 的 Create、Iterate、预览、发布和访客游玩。另以明确标记的测试驱动给一份候选注入运行故障，证实真实模型收到 Smoke 诊断、修复后重新通过并可试玩。 | ☑ [实际结果](evidence/version-iteration/README.md) |
-| 5 · 回归与默认站点 | 通过两条题面旅程及三个样例。将通过验收的版本部署至 `http://localhost:5173`，保留数据库和 MinIO 默认卷，访问默认入口核对线上版本与本阶段功能。 | ☐ 待验收 |
+| 5 · 回归与默认站点 | 通过两条题面旅程及三个样例。将通过验收的版本部署至 `http://localhost:5173`，保留数据库和 MinIO 默认卷，访问默认入口核对线上版本与本阶段功能。 | ☑ [实际结果](evidence/version-iteration/README.md) |
 
 ## 8. 产品迭代
 
