@@ -43,6 +43,43 @@ test('discovery cursors cover every public game and play continues across pages'
   await expect(cards.nth(1)).toBeFocused();
 });
 
+test('next game keeps the selected tag across pages and stops after the last match', async ({ page }) => {
+  const { items } = gamePage.parse(await (await page.request.get('/api/discover')).json());
+  const first = items.find((game) => game.slug === 'star-catcher')!;
+  const second = items.find((game) => game.slug === 'lighthouse-maze')!;
+  expect(first).toBeDefined();
+  expect(second).toBeDefined();
+  const tag = '回归筛选';
+  const unrelated = (suffix: string) => ({ ...second, id: randomUUID(), slug: 'other-' + suffix, tags: ['其他'] });
+  const pages = [
+    { items: [{ ...first, tags: [tag] }, unrelated('one')], nextCursor: 'two' },
+    { items: [unrelated('two')], nextCursor: 'three' },
+    { items: [unrelated('three'), { ...second, tags: [tag] }], nextCursor: 'four' },
+    { items: [unrelated('four')], nextCursor: null },
+  ];
+  await page.route('**/api/discover*', async (route) => {
+    const cursor = new URL(route.request().url()).searchParams.get('cursor');
+    const index = [null, 'two', 'three', 'four'].indexOf(cursor);
+    await route.fulfill({ json: pages[index] });
+  });
+
+  await page.goto('/discover');
+  await page.getByRole('button', { name: tag }).click();
+  const cards = page.getByRole('link', { name: /开始玩/ });
+  await expect(cards).toHaveCount(1);
+  await cards.first().click();
+  await expect(page).toHaveURL(/\/play\/star-catcher$/);
+  await page.getByRole('button', { name: '下一款' }).click();
+  await expect(page).toHaveURL(/\/play\/lighthouse-maze$/);
+  await page.getByRole('button', { name: '下一款' }).click();
+  await expect(page.getByText('已浏览全部作品。')).toBeVisible();
+  await expect(page).toHaveURL(/\/play\/lighthouse-maze$/);
+  await page.getByRole('link', { name: '返回发现' }).click();
+  await expect(page.getByRole('button', { name: tag })).toHaveAttribute('aria-pressed', 'true');
+  await expect(cards).toHaveCount(2);
+  await expect(cards.first()).toBeFocused();
+});
+
 test('guest signs in from Play, sets private interactions and removes a bookmark', async ({ page, playwright, baseURL }) => {
   await page.goto('/play/star-catcher');
   const game = await (await page.request.get('/api/games/star-catcher')).json();

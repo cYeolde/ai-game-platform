@@ -4,7 +4,7 @@ import type { FastifyError, FastifyReply, FastifyRequest } from 'fastify';
 import { gameIdSchema, isPackageFile, objectContentType, previewPrefix, versionPrefix } from '../../../packages/contracts/src/play.js';
 import { connectDatabase, connectStorage, getOrigins } from '../../../packages/platform/src/config.js';
 import { previewTokenHash, readPreviewKey, verifyPreview } from '../../../packages/platform/src/preview.js';
-import { isPublishedVersion } from '../../../packages/platform/src/published.js';
+import { canServePublicVersion } from '../../../packages/platform/src/published.js';
 
 const server = Fastify({ logger: true, disableRequestLogging: true });
 const database = connectDatabase();
@@ -45,19 +45,19 @@ async function serveObject(request: FastifyRequest<{ Params: ObjectParams }>, re
   const prefix = versionPrefix(gameId, versionId);
   const routePrefix = token ? previewPrefix(token, gameId, versionId) : prefix;
   if (request.raw.url !== '/' + routePrefix + path) return reply.callNotFound();
+  if (path === 'manifest.json') {
+    reply.header('Vary', 'Origin');
+    if (request.headers.origin === web) reply.header('Access-Control-Allow-Origin', web);
+  }
   const grant = token && previewKey && verifyPreview(previewKey, token, gameId, versionId) ? previewTokenHash(token) : null;
   const allowed = token
     ? grant && await checkPreview(grant, gameId, versionId, prefix)
-    : await isPublishedVersion(database, gameId, versionId);
+    : await canServePublicVersion(database, gameId, versionId);
   if (!allowed) return reply.callNotFound();
 
   const contentType = objectContentType(path);
   if (!contentType) return reply.callNotFound();
   const objectKey = prefix + path;
-  if (path === 'manifest.json') {
-    reply.header('Vary', 'Origin');
-    if (request.headers.origin === web) reply.header('Access-Control-Allow-Origin', web);
-  }
   if (path === 'index.html') {
     const packageSource = `${runtime}/${routePrefix}`;
     reply.header('Content-Security-Policy', [

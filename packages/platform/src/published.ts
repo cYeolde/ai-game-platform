@@ -54,12 +54,15 @@ export function toGameCard(game: PublishedGame, runtimeOrigin: string): GameCard
   };
 }
 
-export async function isPublishedVersion(database: Pool, gameId: string, versionId: string) {
+export async function canServePublicVersion(database: Pool, gameId: string, versionId: string) {
   const result = await database.query(
     `SELECT 1
        FROM games g
-       JOIN game_versions v ON v.game_id = g.id AND v.id = g.published_version_id
-      WHERE g.id = $1 AND v.id = $2 AND ${publicVersion} AND v.manifest_key = $3`,
+       JOIN game_versions v ON v.game_id = g.id
+      WHERE g.id = $1 AND v.id = $2 AND ${publicVersion} AND v.manifest_key = $3
+        AND (v.id = g.published_version_id OR
+             (v.superseded_at <= statement_timestamp()
+              AND v.superseded_at > statement_timestamp() - interval '10 minutes'))`,
     [gameId, versionId, `${versionPrefix(gameId, versionId)}manifest.json`],
   );
   return result.rowCount === 1;

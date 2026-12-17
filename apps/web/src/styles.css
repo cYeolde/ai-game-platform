@@ -664,6 +664,29 @@ main.discovery {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.card-description {
+  margin: 2px 0;
+  color: var(--muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.card-metadata {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.card-metadata time { flex-shrink: 0; white-space: nowrap; }
+.card-metadata .tags { min-width: 0; }
+.card-metadata .tags li {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .card-footer {
   display: flex;
   align-items: center;

@@ -28,7 +28,7 @@ function Landing() {
   const [previewGames, setPreviewGames] = useState<GameCard[]>([]);
   const [leaving, setLeaving] = useState(false);
   const touchStartY = useRef<number | null>(null);
-  const transitioned = useRef(false);
+  const transitionTimer = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -41,11 +41,12 @@ function Landing() {
   }, []);
 
   const enterDiscover = useCallback(() => {
-    if (transitioned.current) return;
-    transitioned.current = true;
+    if (transitionTimer.current !== undefined) return;
     setLeaving(true);
-    window.setTimeout(() => navigate('/discover'), 260);
+    transitionTimer.current = window.setTimeout(() => navigate('/discover'), 260);
   }, [navigate]);
+
+  useEffect(() => () => window.clearTimeout(transitionTimer.current), []);
 
   useEffect(() => {
     function onWheel(event: WheelEvent) {
@@ -138,7 +139,7 @@ function Discover({ visit, session }: { visit: RefObject<DiscoveryVisit | null>;
 
   function rememberGame(slug: string) {
     const card = document.getElementById(`game-${slug}`);
-    if (card) visit.current = { pages, cardTop: card.getBoundingClientRect().top, openedSlug: slug, selectedTag };
+    if (card) visit.current = { pages, cardTop: card.getBoundingClientRect().top, openedSlug: slug, selectedTag: activeTag };
   }
 
   function load(cursor?: string) {
@@ -153,8 +154,10 @@ function Discover({ visit, session }: { visit: RefObject<DiscoveryVisit | null>;
     for (const item of allItems) {
       for (const tag of item.tags) counts.set(tag, (counts.get(tag) ?? 0) + 1);
     }
-    return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([tag]) => tag);
-  }, [allItems]);
+    const tags = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([tag]) => tag);
+    if (selectedTag && counts.has(selectedTag) && !tags.includes(selectedTag)) tags[tags.length - 1] = selectedTag;
+    return tags;
+  }, [allItems, selectedTag]);
   const activeTag = selectedTag && availableTags.includes(selectedTag) ? selectedTag : null;
   const nextCursor = pages.at(-1)?.nextCursor;
 
@@ -238,6 +241,13 @@ function GameTile({ game, eager, onOpen, children }: {
             <h2 id={label}>{game.title}</h2>
             <p className="card-author">{game.author}</p>
           </div>
+          <p className="card-description">{game.description}</p>
+          <div className="card-metadata">
+            <ul className="tags" aria-label="核心标签">
+              {game.tags.slice(0, 2).map((tag) => <li key={tag}>{tag}</li>)}
+            </ul>
+            <time className="meta" dateTime={game.publishedAt}>{new Date(game.publishedAt).toLocaleDateString('zh-CN')}</time>
+          </div>
         </div>
       </Link>
       <div className="card-footer">
@@ -247,13 +257,10 @@ function GameTile({ game, eager, onOpen, children }: {
         <summary>作品信息</summary>
         <div className="card-details-body">
           <p>{game.description}</p>
-          <p className="meta">发布于 <time dateTime={game.publishedAt}>
-            {new Date(game.publishedAt).toLocaleDateString('zh-CN')}
-          </time></p>
-          <ul className="tags" aria-label="游戏标签">
+          {(game.createSample || game.tags.length > 2) && <ul className="tags" aria-label="其他作品信息">
             {game.createSample && <li>由 Create 生成</li>}
-            {game.tags.map((tag) => <li key={tag}>{tag}</li>)}
-          </ul>
+            {game.tags.slice(2).map((tag) => <li key={tag}>{tag}</li>)}
+          </ul>}
         </div>
       </details>
     </article>
@@ -264,16 +271,23 @@ function PlayRoute({ visit, session }: { visit: RefObject<DiscoveryVisit | null>
   const { slug = '' } = useParams();
   const location = useLocation();
   const activeVisit = location.state?.fromDiscover === true ? visit.current : null;
-  const slugs = activeVisit?.pages.flatMap((page) => page.items.map((game) => game.slug)) ?? [];
+  const tag = activeVisit?.selectedTag;
+  const matchesTag = (game: GameCard) => !tag || game.tags.includes(tag);
+  const slugs = activeVisit?.pages.flatMap((page) => page.items.filter(matchesTag).map((game) => game.slug)) ?? [];
   const index = slugs.indexOf(slug);
   const nextSlug = index >= 0 ? slugs[index + 1] : undefined;
   const nextCursor = index >= 0 ? activeVisit?.pages.at(-1)?.nextCursor : null;
   async function readNext(signal: AbortSignal) {
-    if (!activeVisit || !nextCursor) return undefined;
-    const page = await discover(nextCursor, signal);
-    if (signal.aborted || visit.current !== activeVisit) return undefined;
-    activeVisit.pages = [...activeVisit.pages, page];
-    return page.items[0]?.slug;
+    if (!activeVisit) return undefined;
+    let cursor = activeVisit.pages.at(-1)?.nextCursor;
+    while (cursor) {
+      const page = await discover(cursor, signal);
+      if (signal.aborted || visit.current !== activeVisit) return undefined;
+      activeVisit.pages = [...activeVisit.pages, page];
+      const next = page.items.find(matchesTag);
+      if (next) return next.slug;
+      cursor = page.nextCursor;
+    }
   }
   return <Play key={slug} slug={slug} nextSlug={nextSlug} loadNext={!nextSlug && nextCursor ? readNext : undefined} session={session} />;
 }

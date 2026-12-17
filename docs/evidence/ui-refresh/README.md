@@ -32,3 +32,19 @@
 | 发现交互与安全 | 验证欢迎页 CTA 和滚轮进入发现、真实封面、筛选与原位恢复、Canvas 焦点、独立 Runtime 资源、CSP、iframe 沙箱、四类 Play 事件和预览发布边界 |
 
 首轮回归在全局平滑滚动期间读取到 `scrollY=0`，随后定位入场位移对 Canvas 点击坐标及返回位置的影响。最终版本即时执行程序滚动，页面转场采用淡入，欢迎页仍以独立转场进入发现广场。
+
+## 定向修复与公开版本读取宽限
+
+- 干净的 Node 22.24.0 容器执行 `npm ci`、`npm run lint`、`npm run typecheck`、`npm test` 和 `npm run build` 全部通过。Vitest 共 23 项通过，包含真实任务事件的终态耗时断言。
+- 隔离 Compose 项目使用独立数据卷，配置检查和镜像构建通过。PostgreSQL、MinIO、Web、API、Runtime、Worker 与 Responses 测试替身均启动，两个初始化服务以状态 0 退出。
+- Chrome 执行 `npm run test:e2e`，20 项通过，2 项真实 Responses 用例按配置跳过。前端覆盖转场取消、按所选标签跨页查找、筛选恢复和 390 px 卡片字段。生成回归使用显式 Responses 测试替身。 [玩家用例](../../../tests/e2e/public-play.spec.ts) · [发现用例](../../../tests/e2e/discovery.spec.ts)
+- 在同一隔离项目用真实 PostgreSQL、MinIO 和 Chrome 验证切版。旧版 manifest 请求发出后切换数据库指针，旧包仍可玩。三个公开查询返回新版，从未发布的候选返回 `404`。以数据库时间验证宽限起点、9 分钟和 10 分钟，确认旧 manifest、入口、脚本和封面到期返回 `404`。从旧地址加载失败后点击重试，浏览器加载新版。调用维护者撤销命令后，处于宽限内的旧版立即返回 `404`。 [集成验证脚本](../../../scripts/verify-version-grace.mjs)
+
+复跑版本宽限时，使用名为 `museplay-boundary` 的隔离 Compose 项目和空数据卷，将下列地址设为该项目的 Web 与 Runtime 浏览器入口。
+
+```sh
+PLAYWRIGHT_BASE_URL=http://localhost:56173 \
+PLAYWRIGHT_RUNTIME_ORIGIN=http://127.0.0.1:56881 \
+PLAYWRIGHT_CHANNEL=chrome \
+node scripts/verify-version-grace.mjs museplay-boundary
+```

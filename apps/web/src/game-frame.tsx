@@ -41,7 +41,7 @@ type FrameStatus = { phase: 'loading' | 'ready' } | { phase: 'failed'; code: Fra
   | { phase: 'ended'; result: Extract<RuntimeMessage, { type: 'game-over' }> };
 
 const errorMessages: Record<PlayLoadErrorCode, string> = {
-  MANIFEST_NOT_FOUND: '游戏文件缺失。',
+  MANIFEST_NOT_FOUND: '此版本的游戏文件已不可用。',
   MANIFEST_UNAVAILABLE: '暂时无法读取游戏文件。',
   MANIFEST_INVALID: '游戏文件与发布版本不一致。',
   START_TIMEOUT: '游戏启动超时。',

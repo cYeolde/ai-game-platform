@@ -6,6 +6,7 @@ import type { GenerationJob } from '../../../packages/contracts/src/create.js';
 import { draftInput, draftResponse, savedDraft } from '../../../packages/contracts/src/studio.js';
 import type { Draft } from '../../../packages/contracts/src/studio.js';
 import { GameFrame, loadManifest } from './game-frame.js';
+import { formatDuration, generationDuration, stageDuration } from './generation-duration.js';
 import { ApiError, displayError, jsonPost, requestApi } from './http.js';
 
 const statuses = { pending: '等待领取', running: '构建中', failed: '生成失败', succeeded: '试玩就绪' };
@@ -22,23 +23,6 @@ interface ProgressStage {
   status: StageStatus;
   durationText?: string;
   repairBadge?: string;
-}
-
-function formatDuration(ms: number) {
-  if (ms < 1000) return `${ms}ms`;
-  return `${(ms / 1000).toFixed(1)}s`;
-}
-
-function sumDuration(events: GenerationJob['events'], matchSteps: string[]) {
-  let total = 0;
-  let found = false;
-  for (const event of events) {
-    if (matchSteps.includes(event.step) && typeof event.durationMs === 'number') {
-      total += event.durationMs;
-      found = true;
-    }
-  }
-  return found ? formatDuration(total) : undefined;
 }
 
 function deriveStageProgress(job: GenerationJob): { percent: number; stages: ProgressStage[]; totalDuration?: string } {
@@ -119,7 +103,7 @@ function deriveStageProgress(job: GenerationJob): { percent: number; stages: Pro
       activeDesc: '即将开放安全沙箱试玩…',
       doneDesc: '已就绪，可在右侧安全沙箱试玩并发布',
       pendingDesc: '完成后可在右侧预览或发布到广场',
-      steps: ['completed'],
+      steps: [],
     },
   ];
 
@@ -135,16 +119,15 @@ function deriveStageProgress(job: GenerationJob): { percent: number; stages: Pro
       title: spec.title,
       desc,
       status,
-      durationText: status === 'active' ? '进行中…' : status === 'pending' ? '待开始' : sumDuration(job.events, spec.steps),
+      durationText: status === 'active' ? '进行中…' : status === 'pending' ? '待开始' : stageDuration(job.events, spec.steps),
       repairBadge: idx === 2 && repairStarts > 0 ? `⚡ AI 自动修复 ${repairStarts}/2 次` : undefined,
     };
   });
 
-  const totalMs = job.events.reduce((acc, ev) => acc + (ev.durationMs ?? 0), 0);
   return {
     percent,
     stages,
-    totalDuration: totalMs > 0 ? formatDuration(totalMs) : undefined,
+    totalDuration: generationDuration(job),
   };
 }
 

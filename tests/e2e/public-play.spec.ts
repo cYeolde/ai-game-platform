@@ -32,6 +32,21 @@ test('welcome uses published covers and opens the separate discovery gallery', a
   await expect(firstCard.locator('img')).toHaveAttribute('src', gallery.items[0]!.coverUrl);
 });
 
+test('leaving the welcome page cancels the delayed discovery navigation', async ({ page }) => {
+  await page.goto('/');
+  const creator = page.getByRole('link', { name: '进入创作' });
+  await expect(creator).toBeVisible();
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 10_000));
+  // Keep the whole interaction inside the transition window even on a slow runner.
+  await page.getByRole('button', { name: '开始探索' }).dispatchEvent('click');
+  await expect(page.getByRole('main', { name: '欢迎开始页' })).toHaveClass(/is-leaving/);
+  await creator.dispatchEvent('click');
+  await expect(page).toHaveURL(/\/(studio|login)$/);
+  await page.clock.runFor(261);
+  await expect(page).toHaveURL(/\/(studio|login)$/);
+});
+
 test('visitor loads the MinIO package, catches a star, restarts, and exits', async ({ page }, testInfo) => {
   const objects = new Map<string, Response>();
   page.on('response', (response) => {
@@ -48,9 +63,12 @@ test('visitor loads the MinIO package, catches a star, restarts, and exits', asy
   const card = page.getByRole('link', { name: new RegExp(gameTitle) });
   await expect(card).toContainText('街机工坊');
   const article = page.getByRole('article').filter({ has: card });
-  await article.getByText('作品信息', { exact: true }).click();
+  await expect(card.locator('.card-description')).toBeVisible();
+  await expect(card.getByRole('list', { name: '核心标签' }).getByRole('listitem').first()).toBeVisible();
   await expect(article.locator('time')).toBeVisible();
   await expect(article.locator('time')).toHaveAttribute('datetime', /^\d{4}-\d{2}-\d{2}T/);
+  await article.getByText('作品信息', { exact: true }).click();
+  await expect(article.locator('.card-details-body p')).toBeVisible();
   await expect.poll(() => card.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
   await page.screenshot({ path: testInfo.outputPath('home.png') });
   await card.click();
@@ -119,6 +137,10 @@ test('mobile visitors can switch games and return to their place in Discover', a
     const cards = page.getByRole('link', { name: /开始玩/ });
     await expect(cards.nth(2)).toBeVisible();
     await expect(cards.first().locator('img')).toBeVisible();
+    await expect(cards.first().locator('.card-description')).toHaveCSS('text-overflow', 'ellipsis');
+    await expect(cards.first().getByRole('list', { name: '核心标签' })).toBeVisible();
+    await expect(cards.first().locator('time')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
     await page.screenshot({ path: testInfo.outputPath('discover-mobile.png') });
     const card = cards.nth(1);
     const nextPath = await cards.nth(2).getAttribute('href');
