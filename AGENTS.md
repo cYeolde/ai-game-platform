@@ -36,6 +36,7 @@
 - P0 执行 `node --check scripts/probe-model.mjs`。模型配置已注入时执行 `node scripts/probe-model.mjs` 并在 SPEC 记录脱敏的真实结果。
 - 自 P1 起建立根 npm scripts。基础验证用 `npm ci`、`npm run lint`、`npm run typecheck`、`npm test` 与 `npm run build`。
 - 自 P1 起用 `docker compose config --quiet`、`docker compose up --build -d`、`docker compose ps` 验证启动。按阶段补齐 Playwright 并用 `npm run test:e2e` 验证用户旅程。
+- 每次通过运行验收后，将已验收的版本部署到默认 Compose 网站 `http://localhost:5173`，重建并更新受影响的服务，保留默认数据库和对象存储卷。交付前访问默认入口，核对实际提供的版本并验证本次改动。会注册账号、生成或发布作品的自动化验收使用隔离项目和数据卷。
 - 每阶段按 SPEC 验收并记录真实结果。禁止把尚未建立的命令、未运行的测试或模拟请求记为通过。
 
 ## Git 安全提交
