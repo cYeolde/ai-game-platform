@@ -1657,6 +1657,12 @@ summary:hover { color: var(--ink); }
   .game-feed, .work-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .account-panel { padding: 26px 20px 22px; }
 }
+@media (max-width: 420px) {
+  .site-nav { gap: 4px; padding-inline: 8px; }
+  .main-nav a { padding-inline: 5px; }
+  .account-nav .collection-link { padding-inline: 4px; }
+  .account-nav .nav-logout, .account-nav .nav-login { padding-inline: 7px; }
+}
 @media (pointer: coarse) {
   .keyboard-hint { display: none; }
   .glass-play-overlay { opacity: 1; background: transparent; align-items: flex-end; justify-content: flex-end; padding: 8px; }

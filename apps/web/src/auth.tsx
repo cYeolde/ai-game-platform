@@ -48,7 +48,7 @@ export function AuthForm({ register, user, sessionError, onSession }: {
   return (
     <main className="container account-layout">
       <section className="account-panel" aria-labelledby="account-title">
-        <div className="auth-brand" aria-hidden="true">✦ LUMI</div>
+        <div className="auth-brand" aria-hidden="true">✦ Museplay</div>
         <h1 id="account-title">{title}</h1>
         <p className="auth-subtitle">{register ? '创建账号以创作、保存草稿并发布你的互动游戏' : '登录以继续创作、管理草稿与收藏作品'}</p>
         <nav className="auth-tabs" aria-label="登录或注册">

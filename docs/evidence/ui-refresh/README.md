@@ -20,7 +20,7 @@
 - 使用已有撤下命令撤销隔离 Compose 中的测试版本。随后发现流、收藏与互动状态读取均过滤该作品，详情、Runtime manifest 和新增互动返回 `404`。
 - 默认项目使用真实 Responses 跑通旧 `/create` 入口的闪避游戏。发布后访客从分页发现页进入游戏并获胜，Playwright 用时约 58 秒。 [真实模型用例](../../../tests/e2e/real-generation.spec.ts)
 
-## LUMI 前端回归
+## Museplay 前端回归
 
 | 检查 | 实测 |
 | --- | --- |

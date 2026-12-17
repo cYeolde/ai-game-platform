@@ -353,7 +353,7 @@ function App() {
         <div className="site-nav-shell">
           <nav className="site-nav" aria-label="主导航">
             <Link className="brand" to="/">
-              <span className="brand-mark" aria-hidden="true">✦</span> LUMI
+              <span className="brand-mark" aria-hidden="true">✦</span> Museplay
             </Link>
             <div className="main-nav">
               <NavLink to="/discover" onClick={openDiscovery}>发现</NavLink>
