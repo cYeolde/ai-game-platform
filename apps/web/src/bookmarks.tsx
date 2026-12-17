@@ -52,7 +52,7 @@ export function Bookmarks({ onSessionExpired }: { onSessionExpired: () => void }
     }
   }
 
-  return <main className="container management">
+  return <main className="container management page-enter">
     <div className="page-heading">
       <h1>我的收藏</h1>
       <div className="form-actions">
@@ -61,18 +61,21 @@ export function Bookmarks({ onSessionExpired }: { onSessionExpired: () => void }
       </div>
     </div>
     {page?.items.length ? <ul className="work-grid">
-      {page.items.map((game) => <li key={game.id} className="work-card">
+      {page.items.map((game) => <li key={game.id} className="work-card bookmark-card">
         <Link className="bookmark-link-wrap" to={'/play/' + game.slug}>
           <div className="work-cover" style={{ backgroundColor: game.themeColor }}>
             <img src={game.coverUrl} alt="" loading="lazy" onError={(event) => { event.currentTarget.hidden = true; }} />
             <span className="work-status-badge"><span className="work-dot live" />已收藏</span>
+            <span className="glass-play-overlay" aria-hidden="true">
+              <span className="glass-play-pill">▶ 开始玩</span>
+            </span>
           </div>
           <div className="card-content">
             <h2>{game.title}</h2>
             <p className="card-author">{game.author}</p>
           </div>
         </Link>
-        <div className="work-card-footer" style={{ paddingInline: '6px' }}>
+        <div className="work-card-footer bookmark-card-footer">
           <span className="meta">
             <time dateTime={game.publishedAt}>{new Date(game.publishedAt).toLocaleDateString('zh-CN')}</time>
           </span>

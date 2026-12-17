@@ -65,18 +65,37 @@ export function StudioHistory({ jobs, versions, jobId, selectJob, more }: {
     const item = versions.items.find((version) => version.versionId === id);
     return item ? 'v' + item.versionNumber : null;
   }
-  return <section className="glass-card progress-card" aria-label="需求历史">
-    <h2>需求历史</h2>
+  return <section className="glass-card history-card" aria-label="创作历史">
+    <div className="history-card-head">
+      <h2>创作历史</h2>
+      <span className="history-count-pill">{jobs.items.length} 条记录</span>
+    </div>
     {jobs.items.length > 0 && <ol className="studio-rounds">
-      {[...jobs.items].reverse().map((job) => <li key={job.jobId}>
-        <button type="button" className="secondary" aria-pressed={job.jobId === jobId} onClick={() => selectJob(job.jobId)}>
-          {modeLabels[job.mode]} · {statusLabels[job.status]} {versionLabel(job.resultVersionId)}
-        </button>
-        <p>{job.instruction}</p>
-        {job.changeSummary && <small>{job.changeSummary}</small>}
-      </li>)}
+      {[...jobs.items].reverse().map((job) => {
+        const isSelected = job.jobId === jobId;
+        const version = versionLabel(job.resultVersionId);
+        return <li key={job.jobId} className={`studio-round-item is-${job.status}${isSelected ? ' is-active' : ''}`}>
+          <span className="round-timeline-dot" aria-hidden="true" />
+          <div className="round-card">
+            <div className="round-card-top">
+              <button type="button" className="round-select-btn" aria-pressed={isSelected} onClick={() => selectJob(job.jobId)}>
+                <span className="round-mode-chip">{modeLabels[job.mode]}</span>
+                <span className={`round-status-text is-${job.status}`}>{statusLabels[job.status]}</span>
+                {version && <span className="round-version-chip">{version}</span>}
+              </button>
+              {isSelected && <span className="round-viewing-tag">当前</span>}
+            </div>
+            <p className="round-instruction">{job.instruction}</p>
+            {job.changeSummary && <small className="round-summary">{job.changeSummary}</small>}
+          </div>
+        </li>;
+      })}
     </ol>}
-    {jobs.nextCursor && <button type="button" className="secondary" onClick={more}>加载更早的需求</button>}
+    {jobs.nextCursor && (
+      <div className="history-more-row">
+        <button type="button" className="secondary history-more-btn" onClick={more}>加载更早的记录</button>
+      </div>
+    )}
   </section>;
 }
 
@@ -86,9 +105,12 @@ export function IterationComposer({ versionNumber, busy, submit }: {
 }) {
   return <form className="glass-card creator-form composer" onSubmit={submit}>
     <div className="form-field">
-      <label htmlFor="iteration-instruction">修改需求</label>
+      <div className="composer-label-row">
+        <label htmlFor="iteration-instruction">修改需求</label>
+        <span className="upload-hint-tag">基于 v{versionNumber}</span>
+      </div>
       <textarea required id="iteration-instruction" name="instruction" maxLength={4000} rows={4} disabled={busy}
-        placeholder={'基于 v' + versionNumber + ' 描述要修改的玩法或画面'} />
+        placeholder={'基于 v' + versionNumber + ' 描述要修改的玩法、难度或画面效果'} />
     </div>
     <ImageUploadField
       id="iteration-image"
@@ -100,6 +122,8 @@ export function IterationComposer({ versionNumber, busy, submit }: {
     <label className="remove-asset">
       <input type="checkbox" name="removeAsset" disabled={busy} />移除基版附图
     </label>
-    <button disabled={busy}>生成下一版</button>
+    <div className="form-actions">
+      <button disabled={busy}>{busy ? '生成中…' : '生成下一版'}</button>
+    </div>
   </form>;
 }

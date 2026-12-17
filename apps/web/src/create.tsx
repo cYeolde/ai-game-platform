@@ -343,16 +343,24 @@ export function Create({ onSessionExpired, initialDraft }: { onSessionExpired: (
   const canIterate = selectedVersion?.status === 'ready' && !!gameId;
   const showInitialForm = !canIterate && !versions?.items.some((item) => item.status === 'ready');
   return (
-    <main className="container studio-page">
+    <main className="container studio-page page-enter">
       <div className="studio-subbar">
         <div className="studio-heading-left">
-          <h1>{draft ? '编辑草稿' : '创作游戏'}</h1>
-          <nav className="segmented-tabs" aria-label="创作者导航">
-            <Link to="/studio" className="active" aria-current="page">AI 创作</Link>
-            <Link to="/studio/works">作品管理</Link>
-            <Link to="/me/bookmarks">我的收藏</Link>
-          </nav>
+          <h1>{draft?.publishedSlug ? '继续迭代' : draft ? '编辑草稿' : '创作游戏'}</h1>
+          {draft?.publishedSlug && (
+            <span className="studio-live-pill">
+              <span className="work-dot live" aria-hidden="true" />已发布作品
+            </span>
+          )}
         </div>
+        {draft && (
+          <div className="studio-subbar-actions">
+            {draft.publishedSlug && (
+              <Link className="back-link" to={'/play/' + draft.publishedSlug}>查看线上作品</Link>
+            )}
+            <Link className="back-link" to="/studio/works"><span aria-hidden="true">←</span> 返回作品管理</Link>
+          </div>
+        )}
       </div>
 
       <div className="studio-layout">
@@ -397,8 +405,8 @@ export function Create({ onSessionExpired, initialDraft }: { onSessionExpired: (
             <IterationComposer versionNumber={selectedVersion.versionNumber} busy={busy} submit={submitIteration} />
           </div>}
           {!showInitialForm && submitError && <p className="form-error" role="alert">{submitError}</p>}
-          {history.error && <p className="form-error" role="alert">{history.error} <button onClick={history.reload}>重试读取</button></p>}
-          {currentJob?.canRetry && <button className="secondary" disabled={busy} onClick={() => void retryJob()}>一键重试</button>}
+          {history.error && <div className="notice" role="alert"><p>{history.error}</p><button onClick={history.reload}>重试读取</button></div>}
+          {currentJob?.canRetry && <div className="studio-retry-row"><button className="secondary" disabled={busy} onClick={() => void retryJob()}>一键重试</button></div>}
 
           {jobId && (
             <JobProgress key={jobId} jobId={jobId} onSessionExpired={onSessionExpired}
@@ -410,23 +418,38 @@ export function Create({ onSessionExpired, initialDraft }: { onSessionExpired: (
         <section className="studio-preview" aria-labelledby="studio-preview-title">
           <div className="preview-header">
             <h2 id="studio-preview-title">生成与预览</h2>
-            {versions && versions.items.length > 0 && <label>
-              版本 <select aria-label="版本" value={selectedVersion?.versionId ?? ''} onChange={(event) => {
-                iterationSubmission.current = null;
-                setParams(current => {
-                  const next = new URLSearchParams(current);
-                  next.set('version', event.target.value);
-                  return next;
-                });
-              }}>
-                {!selectedVersion && <option value="">选择版本</option>}
-                {versions.items.map((version) => <option key={version.versionId} value={version.versionId}>
-                  v{version.versionNumber} · {version.title}{version.versionId === versions.publishedVersionId ? '（线上）' : ''}
-                  {version.status === 'revoked' ? '（已撤销）' : ''}
-                </option>)}
-              </select>
-            </label>}
-            {versions?.nextCursor && <button type="button" className="secondary" onClick={() => void history.more('versions')}>加载更早的版本</button>}
+            {versions && versions.items.length > 0 && (
+              <div className="version-toolbar">
+                <div className={`version-picker${selectedVersion?.versionId === versions.publishedVersionId ? ' is-live' : ''}${selectedVersion?.status === 'revoked' ? ' is-revoked' : ''}`}>
+                  <span className="version-picker-label" aria-hidden="true">
+                    <span className="version-picker-dot" />
+                    版本
+                  </span>
+                  <select className="version-select" aria-label="版本" value={selectedVersion?.versionId ?? ''} onChange={(event) => {
+                    iterationSubmission.current = null;
+                    setParams(current => {
+                      const next = new URLSearchParams(current);
+                      next.set('version', event.target.value);
+                      return next;
+                    });
+                  }}>
+                    {!selectedVersion && <option value="">选择版本</option>}
+                    {versions.items.map((version) => <option key={version.versionId} value={version.versionId}>
+                      v{version.versionNumber} · {version.title}{version.versionId === versions.publishedVersionId ? ' · 线上' : ''}
+                      {version.status === 'revoked' ? ' · 已撤销' : ''}
+                    </option>)}
+                  </select>
+                  <svg className="version-picker-chevron" width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+                    <path d="M3.5 5.25L7 8.75L10.5 5.25" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </div>
+                {versions.nextCursor && (
+                  <button type="button" className="secondary version-more-btn" onClick={() => void history.more('versions')}>
+                    加载更早的版本
+                  </button>
+                )}
+              </div>
+            )}
           </div>
           {previewVersion ? (
             <VersionActions key={previewVersion.versionId} jobId={jobId}
@@ -568,7 +591,12 @@ function JobProgress({ jobId, onSessionExpired, draftRevision, expectedGameId, i
       <details className="job-log">
         <summary>
           <span>任务日志</span>
-          <span className="meta" aria-hidden="true">{job ? `${job.events.length} 条记录 ⌄` : '展开 ⌄'}</span>
+          <span className="job-log-summary-meta" aria-hidden="true">
+            <span>{job ? `${job.events.length} 条记录` : '展开'}</span>
+            <svg className="job-log-chevron" width="12" height="12" viewBox="0 0 12 12" fill="none">
+              <path d="M2.75 4.5L6 7.75L9.25 4.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </span>
         </summary>
         <div className="job-log-content">
           <p className="meta" style={{ margin: 0 }}>任务 {jobId}{job && job.attempts > 0 ? ` · 第 ${job.attempts} 次领取` : ''}</p>
@@ -751,7 +779,11 @@ function VersionActions({ jobId, version, publicVersionId, publicationRevision, 
   return <section className="version-actions" aria-label="游戏版本">
     {!load && (
       <div className="preview-empty">
-        <div style={{ fontSize: '22px' }} aria-hidden="true">▷</div>
+        <div className="preview-empty-icon is-ready" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+            <path d="M8.5 6.8L17.2 12L8.5 17.2V6.8Z" fill="currentColor" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
+          </svg>
+        </div>
         <p style={{ margin: 0 }}>新版本已准备就绪，点击下方按钮即可开始试玩。</p>
         <button type="button" disabled={previewLoading} onClick={() => void openPreview()}>
           {previewLoading ? '正在加载预览…' : previewError ? '重试预览' : '预览游戏'}
@@ -760,8 +792,8 @@ function VersionActions({ jobId, version, publicVersionId, publicationRevision, 
     )}
     {previewError && <p className="form-error" role="alert">{previewError}</p>}
     {load && <>
-      <div>
-        <h3 style={{ marginBottom: '4px' }}>{load.title}</h3>
+      <div className="preview-meta-head">
+        <h3>{load.title}</h3>
         <p className="instructions">{load.instructions}</p>
       </div>
       <GameFrame key={load.round} entry={load.entry} title={load.title} onReady={markReady}
@@ -770,8 +802,13 @@ function VersionActions({ jobId, version, publicVersionId, publicationRevision, 
         <p className="meta" role="status">请试玩，等附图显示在画面中后即可发布。</p>}
     </>}
     <div className="version-dock">
-      <div className="meta" role="status">
-        {publication ? <>已发布 · <Link to={'/play/' + publication.slug}>打开公开游戏</Link></>
+      <div className="version-dock-status meta" role="status">
+        {publication ? <>
+          <span className="work-dot live" aria-hidden="true" />
+          <span>已发布</span>
+          <span className="version-dock-sep" aria-hidden="true">·</span>
+          <Link className="version-dock-link" to={'/play/' + publication.slug}>打开公开游戏</Link>
+        </>
           : !canPublish ? '此版本当前不可发布。'
           : confirmed ? '试玩已确认，可发布到发现广场'
           : '完成试玩预览后即可发布'}

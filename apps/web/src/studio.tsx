@@ -112,7 +112,7 @@ function Works({ tab, onSessionExpired }: { tab: 'drafts' | 'published'; onSessi
     return { label: statuses[work.latestJob.status], dot };
   }
 
-  return <main className="container management">
+  return <main className="container management page-enter">
     <div className="page-heading">
       <h1>作品管理</h1>
       <Link className="action" to="/studio"><span aria-hidden="true">＋ </span>新建创作</Link>
@@ -143,13 +143,15 @@ function Works({ tab, onSessionExpired }: { tab: 'drafts' | 'published'; onSessi
             </div>
             <div className="work-card-footer">
               <span className="meta">{tab === 'published' ? '公开可玩' : '创作者私有'}</span>
-              <Link className={tab === 'published' ? 'action secondary' : 'action'}
-                to={tab === 'published' ? '/play/' + work.slug : '/studio/drafts/' + work.gameId}>
-                {tab === 'published' ? '查看作品' : '继续编辑'}
-              </Link>
-              {tab === 'published' && <Link className="action" to={'/studio/drafts/' + work.gameId}>继续迭代</Link>}
-              {tab === 'drafts' && <button type="button" className="secondary work-delete" disabled={deletion?.pending}
-                onClick={() => void deleteDraft(work.gameId)}>{deletion?.pending ? '删除中…' : '删除'}</button>}
+              <div className="work-card-actions">
+                <Link className={tab === 'published' ? 'action secondary' : 'action'}
+                  to={tab === 'published' ? '/play/' + work.slug : '/studio/drafts/' + work.gameId}>
+                  {tab === 'published' ? '查看作品' : '继续编辑'}
+                </Link>
+                {tab === 'published' && <Link className="action" to={'/studio/drafts/' + work.gameId}>继续迭代</Link>}
+                {tab === 'drafts' && <button type="button" className="secondary work-delete" disabled={deletion?.pending}
+                  onClick={() => void deleteDraft(work.gameId)}>{deletion?.pending ? '删除中…' : '删除'}</button>}
+              </div>
             </div>
             {deletion?.error && <p className="form-error" role="alert">{deletion.error}</p>}
           </div>

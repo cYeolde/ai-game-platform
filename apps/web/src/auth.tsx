@@ -46,7 +46,7 @@ export function AuthForm({ register, user, sessionError, onSession }: {
   if (user) return <Navigate to={to} state={returnState} replace />;
   const title = register ? '注册' : '登录';
   return (
-    <main className="container account-layout">
+    <main className="container account-layout page-enter">
       <section className="account-panel" aria-labelledby="account-title">
         <div className="auth-brand" aria-hidden="true">Museplay</div>
         <h1 id="account-title">{title}</h1>
