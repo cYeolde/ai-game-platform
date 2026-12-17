@@ -303,3 +303,35 @@ Node.js 22+ 下，将 `OPENAI_API_KEY`、`OPENAI_BASE_URL` 和 `OPENAI_MODEL` �
 - 首次 Coder 或 Patcher 请求前记录 `coding/started`。修复前沿用已记录的修复开始事件。
 - Planner 超时 45 秒，Coder 和 Patcher 每次超时 150 秒。网关支持时可通过 `OPENAI_REASONING_EFFORT` 配置思考强度，留空时省略该字段。
 - 静态回调预算为 40,000 加权 AST 节点，循环与嵌套上界和隔离 Smoke 共同约束生成脚本的运行量。生成提示建议采用 16–24 个实体、至多 24 颗背景星，并使用小写 WASD 字面量。
+
+## 10. 搜索统计、Remix 入口与 GitHub OAuth
+
+本阶段按用户确认范围补齐三项能力：发现广场搜索与游玩/点赞统计、Play 页 Remix 二创入口与溯源展示，以及 GitHub OAuth 授权登录与账号绑定/解绑。
+
+### 搜索、筛选与游玩/点赞统计
+
+- `GET /api/discover` 扩展可选参数 `q`（1–60 字符，转义 `%`、`_`、`\` 后按标题、简介、作者与标签匹配）与 `tag`（精确匹配 `tags`），维持 `(published_at DESC, id DESC)` 键集分页，并返回 `availableTags` 供标签栏在筛选时保持稳定。`/api/me/bookmarks` 维持 `{ items, nextCursor }` 形状不变。
+- `GET /api/games`、`GET /api/games/:slug` 与 `GET /api/discover` 的作品对象增加 `playCount`（`play_events` 中 `event_type = 'load_ready'` 的去重会话计数）与 `likeCount`（`game_likes` 实时计数），由部分索引和外键索引支撑查询。`PUT / DELETE /api/games/:gameId/like|bookmark` 继续返回 `204`，前端同步更新点赞计数。
+- Discover 提供关键词搜索栏、服务端标签筛选与清空筛选入口；Play 页「下一款」沿用当前搜索词与标签筛选跨页查找。
+
+### Play 页 Remix 二创入口与派生溯源
+
+- `games` 增加 `remixed_from_version_id` 外键，Remix 建作品时原子写入并回填历史 Remix 作品。删除草稿同步校验无其他作品经该字段引用。Worker 跨作者读取 Remix 基版收紧为仅允许源作品当前公开版本或已被替代的曾公开版本。
+- 公开卡片与详情仅在源作品当前仍公开且已发布版本为 `ready` 时返回 `remixedFrom: { slug, title, author }`，源作品私密或被撤下时自动省略，不泄漏私密或违规标题。
+- Play 页右侧栏新增「Remix」入口，未登录先跳登录并回跳 `/studio/remix/:slug`；`/studio/remix/:slug` 展示源作品信息、修改需求与素材继承/移除/替换策略，提交至现有 `POST /api/jobs`（`mode: 'remix'` + `Idempotency-Key`）后进入 Studio 进度与发布流程。
+
+### GitHub OAuth 授权登录与账号绑定
+
+- 新增 `oauth_accounts`（唯一约束 `(provider, provider_user_id)` 与 `(user_id, provider)`）与 `oauth_states`（单次消费、10 分钟过期、绑定浏览器 Cookie 与发起会话，`session_hash` 外键级联删除）。
+- `GET /api/auth/providers` 暴露渠道启用状态。仅当服务端配置真实 `GITHUB_CLIENT_ID` 与 `GITHUB_CLIENT_SECRET` 时启用 GitHub OAuth；未配置时直访授权路由返回 `503 OAUTH_NOT_CONFIGURED`，不静默降级。
+- 登录入口 `GET /api/auth/oauth/github` 使用 PKCE S256、随机 `state` 与 `SameSite=Lax; HttpOnly` 浏览器绑定 Cookie；回调 `GET /api/auth/oauth/github/callback` 原子消费 `oauth_states`、服务端换取身份并仅采用已验证主邮箱（`primary && verified`），`access_token` 用后即弃。命中已绑定身份直接登录并轮换 `game_session`；命中未绑定的已有本地邮箱时拒绝自动合并并返回 `EMAIL_EXISTS_LINK_REQUIRED`。
+- 新增 `/me/account`（账号设置）与 `GET /api/auth/account`、`POST /api/auth/oauth/github/link-start`、`DELETE /api/auth/oauth/github`。绑定与解绑均要求当前会话并通过本地密码重新验证控制权，操作成功后轮换业务会话；无本地密码且无其他登录方式时拒绝解绑并返回 `409 LAST_AUTH_METHOD`。
+
+### 阶段验收表
+
+| 阶段 | 交付与通过条件 | 实测 |
+| --- | --- | --- |
+| M1 · 搜索与统计 | 迁移 `010` 升级与空库通过。搜索标题/简介/作者/标签及特殊字符转义通过，服务端标签筛选与跨页下一款通过，`playCount` / `likeCount` 实时与刷新一致。 | ☑ [实际结果](evidence/bonus-polish/README.md) |
+| M2 · Play Remix 入口与溯源 | Play 页未登录回跳与登录发起 Remix、Studio 生成/预览/发布、公开溯源展示、撤销源作品后自动隐藏溯源及跨作者未发布基版拒绝通过。 | ☑ [实际结果](evidence/bonus-polish/README.md) |
+| M3 · GitHub OAuth | 迁移 `011` 通过。未配置返回 `503`；跨站回调登录建档、复登、同邮箱拒合并、密码复核绑定/解绑、防抢绑、重放 state 拒绝与防锁死（`409 LAST_AUTH_METHOD`）在隔离环境通过。 | ☑ [实际结果](evidence/bonus-polish/README.md) |
+| M4 · 文档与默认站点 | 同步更新架构、README 与 AI 协作记录，重建默认 Compose 站点 `http://localhost:5173`（保留默认卷）核对上线版本。 | ☑ [实际结果](evidence/bonus-polish/README.md) |

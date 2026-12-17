@@ -90,15 +90,18 @@ flowchart LR
 - `GET /api/discover` 和 `GET /api/me/bookmarks` 按微秒时间戳和游戏 UUID 做键集分页。发现按发布时间，收藏按收藏时间。公开列表、详情和互动读取沿用当前的已就绪发布状态。Runtime 额外核验版本对象键，并为仍公开的作品提供 10 分钟的旧版对象读取宽限。撤销可立即终止版本读取。
 - 点赞、收藏使用 `(user_id, game_id)` 唯一键，`PUT` 与 `DELETE` 幂等。写操作验证同源请求、会话和作品可见性，并与撤下操作按游戏行锁排序。互动与收藏查询仅返回本人状态。撤下后接口过滤该作品，数据库可保留已有互动记录。 [验收记录](evidence/ui-refresh/README.md)
 
-## Google 与 GitHub OAuth 设计
+## Google 与 GitHub OAuth 接入与设计
 
-OAuth 接入处于设计阶段，当前登录页提供接入说明，实际会话由邮箱注册和登录建立。设计中的 Google、GitHub 路由分别为 `/api/auth/oauth/google` 与 `/api/auth/oauth/github`。服务端为每次发起生成单次、短期有效的 `state` 和 PKCE S256 材料，绑定当前浏览器，并保存受限的返回页。Google OIDC 请求同时带 nonce。回调先验证并消费 state，再在服务端用授权码和 verifier 换取身份，客户端只收到业务会话 Cookie。
+GitHub OAuth 已实际接通并上线（需在服务端配置 `GITHUB_CLIENT_ID` 与 `GITHUB_CLIENT_SECRET`，未配置时 `GET /api/auth/providers` 返回 `enabled: false` 且直访授权入口返回 `503 OAUTH_NOT_CONFIGURED`）。Google OAuth 保持设计态并预留相同提供方接口与数据约束。
 
-Google 以验证签名、issuer、audience、时效与 nonce 后的 ID token `sub` 标识账号，邮箱采用 `email_verified`。GitHub 从 `/user` 取稳定数字 ID，从授权的邮箱接口选已验证的主邮箱。只有已验证邮箱可用于新账号建档，缺少可用邮箱时引导完成验证。
+- **发起与跨站绑定**：登录入口 `GET /api/auth/oauth/github` 与已登录主动绑定入口 `POST /api/auth/oauth/github/link-start`（要求同源变更检查并通过 `scrypt` 校验当前本地密码）均生成 32 字节随机 `state`、32 字节浏览器绑定令牌和 PKCE S256 材料，连同受白名单校验的 `return_to` 写入 `oauth_states`（10 分钟过期）。浏览器绑定令牌通过 `oauth_binding`（`HttpOnly; SameSite=Lax; Path=/api/auth/oauth`）下发，避免跨站顶层回调被 `SameSite=Strict` 截断；绑定流程同时通过 `session_hash REFERENCES sessions(token_hash) ON DELETE CASCADE` 绑定发起会话，中途退出自动失效。
+- **回调与身份换取**：`GET /api/auth/oauth/github/callback` 统一清理 `oauth_binding` 并设 `Cache-Control: no-store` 与 `Referrer-Policy: no-referrer`。先以单条 `DELETE ... RETURNING` 原子消费 `oauth_states`（防重放与并发双提交），再由服务端带 `code_verifier` 换取 `access_token` 并调用 `/user` 与 `/user/emails`（10 秒超时）。仅采用 `primary && verified` 的主邮箱；`access_token` 用后即弃，不落库也不记录日志。
+- **建档、防接管与解绑**：`oauth_accounts` 对 `(provider, provider_user_id)` 与 `(user_id, provider)` 均设唯一约束。登录命中已绑定身份直接复用该用户并轮换 `game_session`（`SameSite=Strict`）；未绑定但命中已有本地邮箱时拒绝自动合并（返回 `EMAIL_EXISTS_LINK_REQUIRED`），要求用户先本地登录并在 `/me/account` 输入密码证明控制权后再绑定。解绑 `DELETE /api/auth/oauth/github` 在用户行锁内校验本地密码并保证至少保留一种登录方式（无密码且无其他渠道时返回 `409 LAST_AUTH_METHOD`），成功后轮换会话。新增 Google 等提供方时复用 `oauth_states`、`oauth_accounts` 与会话轮换事务。
 
-`oauth_accounts` 存储 `user_id`、`provider` 和 `provider_user_id`，对 `(provider, provider_user_id)` 设唯一约束。已有绑定直接恢复对应业务用户。同邮箱的已有本地用户先登录并重新证明账号控制权，随后从账号设置主动绑定。在事务内检查提供方身份归属，绑定或新建成功后轮换业务会话。解绑要求重新认证，且账号保有可用登录方式。
+## 搜索、统计与 Play 页 Remix 入口
 
-授权拒绝、回调过期、提供方失败或身份冲突时返回登录页并提示可重试原因。提供方适配器封装授权地址、换码和身份校验，新增提供方时复用会话、绑定事务和错误映射。
+- **搜索与统计**：迁移 `010` 为 `play_events (game_id) WHERE event_type = 'load_ready'` 与 `game_likes (game_id)` 建索引。公开游戏查询按页聚合去重 `load_ready` 游玩数（`playCount`）与实时点赞数（`likeCount`），无需维护易漂移的冗余计数器。`GET /api/discover` 支持 `q`（转义 `%`、`_`、`\` 后匹配标题、简介、作者与标签）与 `tag` 精确筛选，维持 `(published_at DESC, id DESC)` 键集分页并返回全站热门 `availableTags`。
+- **Remix 入口与溯源**：`games.remixed_from_version_id` 在 Remix 建作品时原子写入并回填历史记录，删除草稿同步校验无衍生引用，Worker 跨作者读取 Remix 基版收紧为仅限当前公开或曾公开的版本。Play 页右侧提供「Remix」入口（未登录经安全回跳链登录后直达 `/studio/remix/:slug`），提交复用 `POST /api/jobs`（`mode: 'remix'` + `Idempotency-Key`）。公开 API 仅在源作品当前仍公开且已发布版本为 `ready` 时返回 `remixedFrom: { slug, title, author }`，源作品下架或私密时自动隐藏。
 
 ## 多轮版本迭代
 

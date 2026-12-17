@@ -11,6 +11,8 @@
 - [P3 真实生成、发布与联调证据](docs/evidence/p3/README.md)
 - [P4 样例、Play 事件与恢复验证](docs/evidence/p4/README.md)
 - [产品迭代验收](docs/evidence/ui-refresh/README.md)
+- [多轮版本迭代验收](docs/evidence/version-iteration/README.md)
+- [搜索统计、Remix 入口与 GitHub OAuth 验收](docs/evidence/bonus-polish/README.md)
 
 ## 本地启动
 
@@ -27,6 +29,7 @@ Compose 默认值可直接用于本地演示。`POSTGRES_*` 配置数据库，`S
 
 - `OPENAI_API_KEY`、`OPENAI_BASE_URL` 和 `OPENAI_MODEL` 供 Worker 调用 Responses。使用可用的网关、密钥和模型名。
 - `PREVIEW_SIGNING_KEY` 供 API 与 Runtime 签发和验证预览凭证。用 `openssl rand -hex 32` 生成 32 字节随机密钥。
+- `GITHUB_CLIENT_ID` 与 `GITHUB_CLIENT_SECRET`（可选）供 API 启用真实 GitHub OAuth 登录与账号绑定。在 GitHub OAuth App 中将回调地址设为 `${WEB_ORIGIN}/api/auth/oauth/github/callback`（本地默认为 `http://localhost:5173/api/auth/oauth/github/callback`）；留空时 GitHub OAuth 显式禁用。
 
 配置后运行 `docker compose up --build -d`。
 
@@ -78,7 +81,7 @@ Web 采用 React、Vite 和 TypeScript，由 Nginx 提供静态页面及同源 A
 
 在创作者中心输入创意，可附一张最大 5 MiB 的 PNG、JPEG 或 WebP 图片。可直接生成，也可先保存草稿，再从作品管理继续。页面保留任务深链供刷新恢复。Worker 从私有桶读回图片并核对摘要，Planner 读取校验后的缩略图，Coder 根据规划生成脚本。游戏就绪后先预览，再主动发布到发现页。公开游戏包包含实际使用的图片。 [创作者中心](http://localhost:5173/studio) · [作品管理](http://localhost:5173/studio/works)
 
-在发现广场或游玩页可以点赞和收藏。账号导航中的「我的收藏」可打开或移除收藏作品。 [欢迎页](http://localhost:5173/) · [发现广场](http://localhost:5173/discover) · [我的收藏](http://localhost:5173/me/bookmarks)
+在发现广场可按关键词与标签搜索已发布作品，查看游玩与点赞统计，在游玩页点赞、收藏或直接点击「Remix」发起二创。登录后可在「我的收藏」与「账号设置」管理收藏和 GitHub OAuth 绑定。 [欢迎页](http://localhost:5173/) · [发现广场](http://localhost:5173/discover) · [我的收藏](http://localhost:5173/me/bookmarks) · [账号设置](http://localhost:5173/me/account)
 
 维护者可按明确的游戏和版本 ID 撤销已就绪的草稿或已发布包。撤下原因会存入版本记录。
 
@@ -90,6 +93,6 @@ docker compose exec -T api npm run revoke-version -- GAME_ID VERSION_ID "下架�
 
 ## 多轮版本迭代
 
-在创作者中心打开作品，选定一个就绪版本并提交修改需求。新版本生成后，可切换预览、更新线上版本或重新发布历史版本。Remix 通过带幂等键的任务 API 发起，生成的作品进入作者工作区。
+在创作者中心打开作品，选定一个就绪版本并提交修改需求。新版本生成后，可切换预览、更新线上版本或重新发布历史版本。访客或创作者也可从公开游玩页点击「Remix」进入 `/studio/remix/:slug` 发起二创（同时保留带幂等键的任务 API 入口），生成并发布的作品会展示公开源作品的「改编自」溯源链接。
 
 验收命令和结果见[多轮版本迭代验收](docs/evidence/version-iteration/README.md)。`MODEL_PRICING_JSON` 可选，填写匹配的模型名、费率表版本及每百万 Token 的美元单价，例如 `{"model":"model-name","version":"2026-12","inputPerMillionUsd":1,"outputPerMillionUsd":3}`。界面会标注估价的覆盖情况。
