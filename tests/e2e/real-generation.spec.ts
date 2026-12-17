@@ -25,13 +25,16 @@ test.describe('P3 real Responses', () => {
       };
       const response = await page.request.post('/api/auth/register', { data: credentials });
       expect(response.status()).toBe(201);
-      await page.goto('/create');
+      await page.goto(imageGame ? '/studio' : '/create');
       await page.getByLabel('游戏创意').fill(imageGame ? collection : dodge);
       if (imageGame) {
         const sprite = Buffer.from('<svg width="880" height="600"><rect width="880" height="600" fill="#ff00cc"/>' +
           '<circle cx="440" cy="300" r="155" fill="#45ffed"/></svg>');
         const rendered = await sharp(sprite).png().toBuffer();
         await page.getByLabel('附图').setInputFiles({ name: 'cargo.png', mimeType: 'image/png', buffer: rendered });
+        await page.getByRole('button', { name: '保存草稿' }).click();
+        await expect(page).toHaveURL(/\/studio\/drafts\/[a-f0-9-]{36}$/);
+        await expect(page.getByLabel('游戏创意')).toHaveValue(collection);
       }
       const accepted = page.waitForResponse((result) => new URL(result.url()).pathname === '/api/jobs' &&
         result.request().method() === 'POST');
@@ -104,6 +107,10 @@ test.describe('P3 real Responses', () => {
         const duplicate = await page.request.post(publishApi, { data: { versionId } });
         expect(duplicate.status()).toBe(200);
         expect(publishResponse.parse(await duplicate.json())).toEqual(published);
+        if (imageGame) {
+          await page.goto('/studio/works?tab=published');
+          await expect(page.getByRole('link', { name: '查看作品' })).toHaveAttribute('href', '/play/' + published.slug);
+        }
         const visitor = await guest.newPage();
         const hits: { path: string; status: number }[] = [];
         const prefix = '/games/' + gameId + '/versions/' + versionId + '/';

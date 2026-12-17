@@ -60,6 +60,7 @@ export const publishResponse = versionIdentity.extend(publicationSchema.shape);
 
 export const jobResponse = z.object({
   jobId: z.uuid(),
+  draftGameId: z.uuid().nullable().optional(),
   prompt: z.string(),
   assetId: z.uuid().nullable(),
   status: z.enum(['pending', 'running', 'succeeded', 'failed']),
@@ -74,7 +75,9 @@ export const jobResponse = z.object({
     durationMs: z.number().int().nonnegative().nullable(),
     at: z.iso.datetime(),
   })),
-  result: versionIdentity.extend({ availability: z.enum(['ready', 'revoked']), publication: publicationSchema.nullable() }).nullable(),
+  result: versionIdentity.extend({
+    availability: z.enum(['ready', 'revoked']), publication: publicationSchema.nullable(), canPublish: z.boolean().optional(),
+  }).nullable(),
   error: z.object({ code: z.string(), step: z.string(), message: z.string() }).nullable(),
 });
 

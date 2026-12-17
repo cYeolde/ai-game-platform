@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import type { RefObject } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Link, NavLink, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { z } from 'zod';
@@ -11,6 +11,7 @@ import { displayError, readJson, requestApi } from './http.js';
 import { AuthForm } from './auth.js';
 import { Create } from './create.js';
 import { Play } from './play.js';
+import { DraftRoute, WorksRoute } from './studio.js';
 import './styles.css';
 
 type DiscoveryVisit = { slugs: string[]; cardTop: number; openedSlug: string };
@@ -111,17 +112,17 @@ function ResetScroll() {
   return null;
 }
 
-function CreateGate({ user, error, retry, onSessionExpired }: {
+function SessionGate({ user, error, retry, children }: {
   user: SessionUser | null | undefined;
   error: string;
   retry: () => void;
-  onSessionExpired: () => void;
+  children: ReactNode;
 }) {
   const location = useLocation();
   if (error) return <main className="container"><p role="alert">{error}</p><button onClick={retry}>重试</button></main>;
   if (user === undefined) return <main className="container"><p role="status">正在恢复会话…</p></main>;
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
-  return <Create onSessionExpired={onSessionExpired} />;
+  return children;
 }
 
 function App() {
@@ -170,6 +171,8 @@ function App() {
     window.scrollTo(0, 0);
   }
 
+  const gate = { user, error: sessionError, retry: restoreSession };
+
   return (
     <BrowserRouter>
       <ResetScroll />
@@ -194,8 +197,10 @@ function App() {
         <Route path="/play/:slug" element={<PlayRoute visit={discoveryVisit} />} />
         <Route path="/login" element={<AuthForm key="login" register={false} user={user} sessionError={sessionError} onSession={startSession} />} />
         <Route path="/register" element={<AuthForm key="register" register user={user} sessionError={sessionError} onSession={startSession} />} />
-        <Route path="/studio" element={<CreateGate user={user} error={sessionError} retry={restoreSession} onSessionExpired={endSession} />} />
-        <Route path="/create" element={<CreateGate user={user} error={sessionError} retry={restoreSession} onSessionExpired={endSession} />} />
+        <Route path="/studio" element={<SessionGate {...gate}><Create onSessionExpired={endSession} /></SessionGate>} />
+        <Route path="/create" element={<SessionGate {...gate}><Create onSessionExpired={endSession} /></SessionGate>} />
+        <Route path="/studio/drafts/:gameId" element={<SessionGate {...gate}><DraftRoute onSessionExpired={endSession} /></SessionGate>} />
+        <Route path="/studio/works" element={<SessionGate {...gate}><WorksRoute onSessionExpired={endSession} /></SessionGate>} />
         <Route path="*" element={<main className="container"><h1>页面不存在</h1><Link to="/">返回首页</Link></main>} />
       </Routes>
     </BrowserRouter>

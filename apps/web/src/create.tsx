@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { assetResponse, imageMediaTypes, jobAccepted, jobInput, jobResponse, maxImageBytes, previewResponse, publishResponse } from '../../../packages/contracts/src/create.js';
 import type { GenerationJob } from '../../../packages/contracts/src/create.js';
+import { draftInput, draftResponse, savedDraft } from '../../../packages/contracts/src/studio.js';
+import type { Draft } from '../../../packages/contracts/src/studio.js';
 import { GameFrame, loadManifest } from './game-frame.js';
 import { ApiError, displayError, jsonPost, requestApi } from './http.js';
 
@@ -12,24 +14,59 @@ const steps: Record<string, string> = {
   validating: '校验脚本', repairing: '修复脚本', packaging: '构建运行包', uploading: '上传并校验', completed: '版本就绪',
 };
 
-export function Create({ onSessionExpired }: { onSessionExpired: () => void }) {
+export function Create({ onSessionExpired, initialDraft }: { onSessionExpired: () => void; initialDraft?: Draft }) {
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const jobId = params.get('job');
+  const [draft, setDraft] = useState(initialDraft);
+  const jobId = params.get('job') ?? draft?.latestJob?.jobId;
+  const [prompt, setPrompt] = useState(initialDraft?.prompt ?? '');
+  const [removeAsset, setRemoveAsset] = useState(false);
+  const [pendingImage, setPendingImage] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [saveConflict, setSaveConflict] = useState(false);
+  const [saved, setSaved] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const submission = useRef<{ id: string; assetId?: string } | null>(null);
+  const dirty = !!draft && (draft.prompt !== prompt.trim() || pendingImage || removeAsset);
+
+  function report(error: unknown) {
+    if (error instanceof ApiError && error.status === 401) onSessionExpired();
+    else {
+      setSubmitError(displayError(error));
+      if (error instanceof ApiError && error.code === 'DRAFT_CONFLICT') setSaveConflict(true);
+    }
+  }
+
+  async function readLatest() {
+    if (!draft || submitting) return;
+    setSubmitting(true);
+    try {
+      const latest = draftResponse.parse(await requestApi('/api/studio/drafts/' + draft.gameId));
+      setDraft(latest);
+      setSaveConflict(false);
+      setSubmitError('');
+      submission.current = null;
+    } catch (error) {
+      report(error);
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting) return;
+    if (submitting || draft?.publishedSlug) return;
     const form = event.currentTarget;
-    const input = new FormData(form);
-    const image = input.get('image');
+    const button = (event.nativeEvent as SubmitEvent).submitter;
+    const saving = button?.getAttribute('value') === 'save';
+    const image = new FormData(form).get('image');
     setSubmitError('');
+    setSaved(false);
     setSubmitting(true);
     try {
-      const draft = jobInput.safeParse({ prompt: input.get('prompt') });
-      if (!draft.success) throw new ApiError(400, '请输入 1–4000 个字符的有效游戏创意。');
+      const parsed = (saving ? draftInput : jobInput).safeParse({ prompt });
+      if (!parsed.success) throw new ApiError(400, '请输入 1–4000 个字符的有效游戏创意。');
+      if (!saving && (dirty || saveConflict)) throw new ApiError(409, '请先保存当前修改。');
       const attempt = submission.current ??= { id: crypto.randomUUID() };
       if (!attempt.assetId && image instanceof File && image.name) {
         if (image.size > maxImageBytes) throw new ApiError(413, '图片不能超过 5 MiB。');
@@ -37,36 +74,85 @@ export function Create({ onSessionExpired }: { onSessionExpired: () => void }) {
         body.append('image', image);
         attempt.assetId = assetResponse.parse(await requestApi('/api/assets', { method: 'POST', body })).assetId;
       }
-      const request = jsonPost({ prompt: draft.data.prompt, assetId: attempt.assetId });
-      const headers = new Headers(request.headers);
-      headers.set('Idempotency-Key', attempt.id);
-      const response = jobAccepted.parse(await requestApi('/api/jobs', { ...request, headers }));
-      form.reset();
+      if (saving) {
+        const content = { prompt: parsed.data.prompt, assetId: attempt.assetId ?? (removeAsset ? null : draft?.assetId ?? null) };
+        if (!draft) {
+          const created = draftResponse.parse(await requestApi('/api/studio/drafts', jsonPost(content)));
+          navigate('/studio/drafts/' + created.gameId);
+          return;
+        }
+        const result = savedDraft.parse(await requestApi('/api/studio/drafts/' + draft.gameId, {
+          ...jsonPost({ ...content, revision: draft.revision }), method: 'PATCH',
+        }));
+        setDraft({ ...draft, ...result });
+        setPrompt(result.prompt);
+        setPendingImage(false);
+        setRemoveAsset(false);
+        setSaveConflict(false);
+        setSaved(true);
+        form.reset();
+      } else {
+        const request = jsonPost(draft ? { gameId: draft.gameId, revision: draft.revision }
+          : { prompt: parsed.data.prompt, assetId: attempt.assetId });
+        const headers = new Headers(request.headers);
+        headers.set('Idempotency-Key', attempt.id);
+        const response = jobAccepted.parse(await requestApi('/api/jobs', { ...request, headers }));
+        if (!draft) {
+          form.reset();
+          setPrompt('');
+          setPendingImage(false);
+        }
+        setParams({ job: response.jobId });
+      }
       submission.current = null;
-      setParams({ job: response.jobId });
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) onSessionExpired();
-      else setSubmitError(displayError(error));
+      report(error);
     } finally {
       setSubmitting(false);
     }
   }
 
+  const editable = !draft?.publishedSlug;
   return (
     <main className="container studio-page">
-      <h1>创作游戏</h1>
+      <div className="page-heading">
+        <h1>{draft ? '编辑草稿' : '创作游戏'}</h1>
+        <Link className="action secondary" to="/studio/works">作品管理</Link>
+      </div>
       <div className="studio-layout">
-        <form className="creator-form composer" onSubmit={submit} onChange={() => { submission.current = null; }}>
-          <label>游戏创意<textarea name="prompt" rows={4} maxLength={4000} required disabled={submitting}
-            placeholder="描述玩法、操作和获胜条件。例如，移动篮子接住星星，30 秒内收集 10 颗。" /></label>
-          <label>附图（可选，最大 5 MiB）<input name="image" type="file" disabled={submitting} accept={imageMediaTypes.join(',')} /></label>
-          <small>附图的缩略图会发送给规划模型。发布后，访客可读取游戏包中的图片。</small>
-          {submitError && <p className="form-error" role="alert">{submitError}</p>}
-          <button disabled={submitting}>{submitting ? '提交中…' : '提交创意'}</button>
+        <form className="creator-form composer" onSubmit={submit} onChange={() => { submission.current = null; setSaved(false); }}>
+          <div className="form-field">
+            <label htmlFor="game-prompt">游戏创意</label>
+            <textarea id="game-prompt" name="prompt" rows={4} maxLength={4000} value={prompt}
+              onChange={(event) => setPrompt(event.target.value)} disabled={submitting || !editable}
+              placeholder="描述玩法、操作和获胜条件。例如，移动篮子接住星星，30 秒内收集 10 颗。" />
+          </div>
+          {editable && <>
+            <label>附图（可选，最大 5 MiB）<input name="image" type="file" disabled={submitting} accept={imageMediaTypes.join(',')}
+              onChange={(event) => setPendingImage(Boolean(event.target.files?.length))} /></label>
+            {draft?.assetId && <label className="remove-asset">
+              <input type="checkbox" checked={removeAsset} disabled={submitting || pendingImage}
+                onChange={(event) => setRemoveAsset(event.target.checked)} />移除已保存的附图
+            </label>}
+            <small>附图的缩略图会发送给规划模型。发布后，访客可读取游戏包中的图片。</small>
+            {submitError && <p className="form-error" role="alert">{submitError}</p>}
+            {saved && <p className="meta" role="status">草稿已保存。</p>}
+            {saveConflict && <button type="button" className="secondary" disabled={submitting} onClick={() => void readLatest()}>
+              读取最新修订，保留编辑
+            </button>}
+            <div className="form-actions">
+              <button disabled={submitting || dirty || saveConflict}>{submitting ? '处理中…' : '提交创意'}</button>
+              <button className="secondary" value="save" disabled={submitting || saveConflict}>保存草稿</button>
+            </div>
+            {dirty && !saveConflict && <small>保存修改后可以生成游戏。</small>}
+          </>}
+          {draft?.publishedSlug && <Link to={'/play/' + draft.publishedSlug}>打开已发布作品</Link>}
         </form>
         <section className="studio-preview" aria-labelledby="studio-preview-title">
           <h2 id="studio-preview-title">生成与预览</h2>
-          {jobId ? <JobProgress key={jobId} jobId={jobId} onSessionExpired={onSessionExpired} />
+          {jobId ? <JobProgress key={jobId} jobId={jobId} onSessionExpired={onSessionExpired}
+            draftRevision={draft?.revision} inDraft={!!draft}
+            onPublished={(slug) => setDraft((current) => current && { ...current, publishedSlug: slug })} />
             : <p className="meta">提交创意后，可在这里查看进度并试玩生成结果。</p>}
         </section>
       </div>
@@ -74,7 +160,9 @@ export function Create({ onSessionExpired }: { onSessionExpired: () => void }) {
   );
 }
 
-function JobProgress({ jobId, onSessionExpired }: { jobId: string; onSessionExpired: () => void }) {
+function JobProgress({ jobId, onSessionExpired, draftRevision, inDraft, onPublished }: {
+  jobId: string; onSessionExpired: () => void; draftRevision?: number; inDraft: boolean; onPublished: (slug: string) => void;
+}) {
   const [job, setJob] = useState<GenerationJob>();
   const [error, setError] = useState('');
 
@@ -108,7 +196,7 @@ function JobProgress({ jobId, onSessionExpired }: { jobId: string; onSessionExpi
       controller.abort();
       clearTimeout(timer);
     };
-  }, [jobId, onSessionExpired]);
+  }, [jobId, onSessionExpired, draftRevision]);
 
   return (
     <section className="job-progress" aria-label="任务进度">
@@ -132,15 +220,19 @@ function JobProgress({ jobId, onSessionExpired }: { jobId: string; onSessionExpi
           </ol>}
         </details>
       </div>
-      {job?.result && <VersionActions jobId={jobId} version={job.result} onSessionExpired={onSessionExpired} />}
+      {!inDraft && job?.draftGameId && !job.result?.publication &&
+        <Link to={'/studio/drafts/' + job.draftGameId}>继续编辑草稿</Link>}
+      {job?.result && <VersionActions jobId={jobId} version={job.result} onSessionExpired={onSessionExpired}
+        onPublished={onPublished} />}
     </section>
   );
 }
 
-function VersionActions({ jobId, version, onSessionExpired }: {
+function VersionActions({ jobId, version, onSessionExpired, onPublished }: {
   jobId: string;
   version: NonNullable<GenerationJob['result']>;
   onSessionExpired: () => void;
+  onPublished: (slug: string) => void;
 }) {
   const [load, setLoad] = useState<{
     entry: URL; title: string; instructions: string; round: number; token: string; assetCheck: boolean;
@@ -151,6 +243,8 @@ function VersionActions({ jobId, version, onSessionExpired }: {
   const [confirmed, setConfirmed] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [publication, setPublication] = useState(version.publication);
+  const [publishBlocked, setPublishBlocked] = useState(false);
+  const canPublish = version.canPublish !== false && !publishBlocked;
   const [availability, setAvailability] = useState(version.availability);
   const [previewError, setPreviewError] = useState('');
   const [publishError, setPublishError] = useState('');
@@ -169,6 +263,7 @@ function VersionActions({ jobId, version, onSessionExpired }: {
       const latest = jobResponse.parse(await requestApi('/api/jobs/' + jobId, { signal })).result;
       if (signal.aborted || !latest || latest.versionId !== version.versionId) return;
       setAvailability(latest.availability);
+      setPublishBlocked(latest.canPublish === false);
       setPublication(latest.publication);
       if (latest.availability === 'revoked') setLoad(undefined);
     } catch (error) {
@@ -188,7 +283,7 @@ function VersionActions({ jobId, version, onSessionExpired }: {
   }, [refresh]);
 
   useEffect(() => {
-    if (!load || !previewReady || (load.assetCheck && !assetDrawn) || publication || availability !== 'ready') return;
+    if (!load || !previewReady || (load.assetCheck && !assetDrawn) || publication || !canPublish || availability !== 'ready') return;
     const controller = new AbortController();
     const { signal } = controller;
     const route = '/api/games/' + version.gameId + '/versions/' + version.versionId + '/preview/confirm';
@@ -203,7 +298,7 @@ function VersionActions({ jobId, version, onSessionExpired }: {
         }
       });
     return () => controller.abort();
-  }, [load, previewReady, assetDrawn, publication, availability, version.gameId, version.versionId, onSessionExpired, refresh]);
+  }, [load, previewReady, assetDrawn, publication, canPublish, availability, version.gameId, version.versionId, onSessionExpired, refresh]);
 
   function report(error: unknown, setError: (message: string) => void) {
     if (error instanceof ApiError && error.status === 401) {
@@ -244,7 +339,7 @@ function VersionActions({ jobId, version, onSessionExpired }: {
 
   async function publish() {
     const signal = requests.current?.signal;
-    if (!signal || signal.aborted || publishing || !previewReady || !confirmed || publication) return;
+    if (!signal || signal.aborted || publishing || !previewReady || !confirmed || publication || !canPublish) return;
     setPublishing(true);
     setPublishError('');
     try {
@@ -253,7 +348,10 @@ function VersionActions({ jobId, version, onSessionExpired }: {
       });
       const result = publishResponse.parse(raw);
       if (result.gameId !== version.gameId || result.versionId !== version.versionId) throw new Error('Unexpected published version');
-      if (!signal.aborted) setPublication({ slug: result.slug, publishedAt: result.publishedAt });
+      if (!signal.aborted) {
+        setPublication({ slug: result.slug, publishedAt: result.publishedAt });
+        onPublished(result.slug);
+      }
     } catch (error) {
       if (!signal.aborted) {
         report(error, setPublishError);
@@ -281,7 +379,8 @@ function VersionActions({ jobId, version, onSessionExpired }: {
       {!publication && previewReady && load.assetCheck && !assetDrawn &&
         <p role="status">请试玩，等附图显示在画面中后即可发布。</p>}
     </>}
-    {!publication && previewReady && confirmed && <button type="button" disabled={publishing} onClick={() => void publish()}>
+    {!publication && !canPublish && <p className="meta">此版本当前不可发布。</p>}
+    {!publication && canPublish && previewReady && confirmed && <button type="button" disabled={publishing} onClick={() => void publish()}>
       {publishing ? '发布中…' : '发布'}
     </button>}
     {publishError && <p className="form-error" role="alert">{publishError}</p>}

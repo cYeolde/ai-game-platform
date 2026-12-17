@@ -15,7 +15,8 @@ export function AuthForm({ register, user, sessionError, onSession }: {
   const [error, setError] = useState('');
   const navigate = useNavigate();
   const location = useLocation();
-  const to = typeof location.state?.from === 'string' && /^\/(?:create|studio)(?:\?|$)/.test(location.state.from)
+  const to = typeof location.state?.from === 'string'
+    && /^\/(?:create|studio(?:\/works|\/drafts\/[0-9a-f-]{36})?)(?:\?|$)/i.test(location.state.from)
     ? location.state.from : '/studio';
 
   async function submit(event: FormEvent<HTMLFormElement>) {
