@@ -47,7 +47,7 @@ test('leaving the welcome page cancels the delayed discovery navigation', async 
   await expect(page).toHaveURL(/\/(studio|login)$/);
 });
 
-test('game details slide over the cover and scroll without resizing the grid', async ({ page }) => {
+test('game details slide up over the card preview and scroll without resizing the grid', async ({ page }) => {
   await page.route('**/api/discover', async (route) => {
     const response = await route.fetch();
     const gallery = gamePage.parse(await response.json());
@@ -74,7 +74,7 @@ test('game details slide over the cover and scroll without resizing the grid', a
     await expect(close).toBeFocused();
     const drawer = card.getByRole('region');
     await expect(drawer).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, 0)');
-    expect(await drawer.boundingBox()).toEqual(await card.locator('.cover').boundingBox());
+    expect(await drawer.boundingBox()).toEqual(await card.locator('.card-preview').boundingBox());
     expect(await sizes()).toEqual(before);
 
     const body = drawer.locator('.card-drawer-body');

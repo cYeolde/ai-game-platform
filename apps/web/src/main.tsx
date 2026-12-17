@@ -227,6 +227,7 @@ function GameTile({ game, eager, onOpen, children }: {
   const actionLabel = useId();
   const detailsId = useId();
   const detailsTitle = useId();
+  const publishedDate = new Date(game.publishedAt).toLocaleDateString('zh-CN');
 
   useLayoutEffect(() => {
     if (detailsOpen) closeButton.current?.focus({ preventScroll: true });
@@ -238,13 +239,13 @@ function GameTile({ game, eager, onOpen, children }: {
   }
 
   return (
-    <article className="game-card">
+    <article className={`game-card${detailsOpen ? ' has-drawer-open' : ''}`}>
       <div className="card-preview">
         <Link id={`game-${game.slug}`} className="card-link" to={`/play/${game.slug}`} state={{ fromDiscover: true }}
-          aria-labelledby={`${label} ${actionLabel}`} onClick={onOpen}>
+          aria-labelledby={`${label} ${actionLabel}`} tabIndex={detailsOpen ? -1 : undefined} onClick={onOpen}>
           <div className="cover" style={{ backgroundColor: game.themeColor }}>
             {missingCoverUrl === game.coverUrl
-              ? <span aria-hidden="true">{game.title}</span>
+              ? <span className="cover-fallback-title" aria-hidden="true">{game.title}</span>
               : <img src={game.coverUrl} alt="" loading={eager ? 'eager' : 'lazy'}
                 onError={() => setMissingCoverUrl(game.coverUrl)} />}
             {game.createSample && <span className="create-sample-badge" aria-hidden="true">AI 原创</span>}
@@ -262,7 +263,7 @@ function GameTile({ game, eager, onOpen, children }: {
               <ul className="tags" aria-label="核心标签">
                 {game.tags.slice(0, 2).map((tag) => <li key={tag}>{tag}</li>)}
               </ul>
-              <time className="meta" dateTime={game.publishedAt}>{new Date(game.publishedAt).toLocaleDateString('zh-CN')}</time>
+              <time className="meta" dateTime={game.publishedAt}>{publishedDate}</time>
             </div>
           </div>
         </Link>
@@ -272,28 +273,41 @@ function GameTile({ game, eager, onOpen, children }: {
             onKeyDown={(event) => {
               if (event.key === 'Escape') closeDetails();
             }}>
+            <div className="card-drawer-grabber" aria-hidden="true" />
             <header className="card-drawer-header">
-              <h3 id={detailsTitle} title={game.title}>{game.title}</h3>
+              <div className="card-drawer-heading">
+                <h3 id={detailsTitle} title={game.title}>{game.title}</h3>
+                <div className="card-drawer-meta">{game.author} · {publishedDate}</div>
+              </div>
               <button ref={closeButton} className="card-drawer-close" type="button" aria-label="关闭作品信息"
-                onClick={closeDetails}>×</button>
+                onClick={closeDetails}>
+                <svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+                  <path d="M3.5 3.5L10.5 10.5M10.5 3.5L3.5 10.5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+                </svg>
+              </button>
             </header>
             <div className="card-drawer-body" tabIndex={0}>
-              <p>{game.description}</p>
-              {(game.createSample || game.tags.length > 2) && <ul className="tags" aria-label="其他作品信息">
-                {game.createSample && <li>由 Create 生成</li>}
-                {game.tags.slice(2).map((tag) => <li key={tag}>{tag}</li>)}
-              </ul>}
+              <p className="card-drawer-desc">{game.description}</p>
+              {(game.createSample || game.tags.length > 0) && (
+                <ul className="tags card-drawer-tags" aria-label="其他作品信息">
+                  {game.createSample && <li className="drawer-ai-tag">由 Create 生成</li>}
+                  {game.tags.map((tag) => <li key={tag}>{tag}</li>)}
+                </ul>
+              )}
             </div>
           </section>
         </div>
       </div>
       <div className="card-footer">
         {children}
-      </div>
-      <div className="card-details">
         <button ref={detailsTrigger} className="card-details-toggle" type="button"
           aria-expanded={detailsOpen} aria-controls={detailsId}
-          onClick={() => detailsOpen ? closeDetails() : setDetailsOpen(true)}>作品信息</button>
+          onClick={() => detailsOpen ? closeDetails() : setDetailsOpen(true)}>
+          作品信息
+          <svg className="card-details-chevron" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+            <path d="M2.75 7.5L6 4.25L9.25 7.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
       </div>
     </article>
   );
