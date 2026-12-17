@@ -20,3 +20,15 @@
 - Node 22 npm 安装、lint、类型检查、35 项单测和构建通过。隔离 Compose 完成配置检查、重建与启动，API、PostgreSQL、MinIO 和 Smoke 均健康。
 - Chrome Playwright 执行 `studio.spec.ts` 和 `version-iteration.spec.ts`，4 项通过。验证旧深链、三轮迭代、访客看到线上指针对应的 iframe、历史回滚、公开时间保留、双标签发布竞争仅一方成功、两种非 create 首发、旧草稿修订拒绝、跨用户历史拒绝、重试幂等和 Token 汇总。模型调用使用显式 Responses fixture。
 - `scripts/verify-version-grace.mjs` 在隔离项目验证公开旧包仍可读、私有包不可读、宽限到期、Play 重试、撤销立即生效。
+
+## 4 · 真实模型与故障注入
+
+Node 22 完成 npm 全套检查，35 项单测通过。真实 Responses 和显式故障注入分别使用独立 Compose 项目和卷，依赖服务健康。
+
+| 场次 | 任务 ID | 版本 ID | 输入 / 输出 Token | 结果 |
+| --- | --- | --- | --- | --- |
+| 真实 Create | `b22d5cc8-cf41-47c8-ad68-b1e6cab7c317` | `8a16ccbf-633c-47c5-8e5c-ee856b806ce7` | 1374 / 1614 | v1，36 秒 |
+| 真实 Iterate | `bfbd54a2-d7e1-463c-8d3f-6512845f155b` | `2f722be3-bfad-4eb0-b662-bf50650cc113` | 4722 / 1785 | v2，40 秒，Chrome 预览、首次发布、访客获胜 |
+| 真实 Coder 故障修复 | `39d0101f-71e6-41c6-ae7a-f79c01d7d5a9` | `30607101-3b46-4340-b1e4-8bbdb40f7c42` | 4080 / 3663 | 80 秒，一次修复后通过复检，Chrome 预览获胜 |
+
+故障驱动通过专用 Compose 覆盖文件启用。它对一份通过静态校验的真实 Coder 响应加入空对象访问，记录 `SMOKE_UPDATE_EXCEPTION`，真实 Responses 收到诊断并修复。开发期间模型与产物提交先通过，首次浏览器预览遇到宿主端口冲突。改用已确认空闲的 Runtime 端口后复跑。另一次访客输入未获得预期结果，单独回放该版本证实可获胜，随后在用例中显式检查画布焦点，完整真实迭代场次复跑通过。

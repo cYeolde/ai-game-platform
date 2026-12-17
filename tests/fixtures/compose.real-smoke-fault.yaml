@@ -1,0 +1,3 @@
+services:
+  worker:
+    command: ["node", "--import", "./dist/tests/fixtures/real-smoke-fault.js", "dist/apps/worker/src/index.js"]
