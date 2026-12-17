@@ -1915,3 +1915,22 @@ summary:hover { color: var(--ink); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+.studio-rounds {
+  display: grid;
+  gap: 12px;
+  padding-inline-start: 0;
+  list-style: none;
+}
+.studio-rounds li {
+  border-inline-start: 2px solid currentColor;
+  padding-inline-start: 12px;
+  overflow-wrap: anywhere;
+}
+.studio-rounds li p {
+  margin-block: 8px 0;
+  white-space: pre-wrap;
+}
+.studio-rounds button[aria-pressed="true"] {
+  text-decoration: underline;
+}

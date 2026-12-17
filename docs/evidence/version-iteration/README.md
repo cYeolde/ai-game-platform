@@ -14,3 +14,9 @@
 - 隔离 Compose 的 Smoke 经 Unix socket 健康检查，重启后仍通过。通过 Worker 连接实际执行服务复查三种模式及租约 fencing。
 - Chrome Playwright 执行 `smoke-generation.spec.ts`、`public-play.spec.ts`、`p4-play.spec.ts`，11 项通过。显式 Responses fixture 校验修复请求中的实际冒烟诊断。交替静态和运行失败的任务用完两次预算且没有上传。三个原样例均完成浏览器游玩。
 - API 重建后首次浏览器场次收到 Nginx 502。重启隔离 Web 服务刷新 API 地址后，完整复跑通过。
+
+## 3 · API 与 Studio
+
+- Node 22 npm 安装、lint、类型检查、35 项单测和构建通过。隔离 Compose 完成配置检查、重建与启动，API、PostgreSQL、MinIO 和 Smoke 均健康。
+- Chrome Playwright 执行 `studio.spec.ts` 和 `version-iteration.spec.ts`，4 项通过。验证旧深链、三轮迭代、访客看到线上指针对应的 iframe、历史回滚、公开时间保留、双标签发布竞争仅一方成功、两种非 create 首发、旧草稿修订拒绝、跨用户历史拒绝、重试幂等和 Token 汇总。模型调用使用显式 Responses fixture。
+- `scripts/verify-version-grace.mjs` 在隔离项目验证公开旧包仍可读、私有包不可读、宽限到期、Play 重试、撤销立即生效。

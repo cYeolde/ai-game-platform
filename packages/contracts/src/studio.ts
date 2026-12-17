@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { designSchema, generationMode } from './generation.js';
+
 import { gameIdSchema, slugSchema } from './play.js';
 
 export const draftRevision = z.int().min(1).max(2_147_483_647);
@@ -27,6 +29,26 @@ export const worksTab = z.enum(['drafts', 'published']);
 export const workPage = z.strictObject({
   items: z.array(z.strictObject({
     gameId: gameIdSchema, slug: slugSchema, title: z.string(), updatedAt: z.iso.datetime(), latestJob: jobSummary.nullable(),
+  })),
+  nextCursor: z.string().nullable(),
+});
+
+export const versionHistory = z.object({
+  items: z.array(z.object({
+    versionId: z.uuid(), versionNumber: z.int().positive(), parentVersionId: z.uuid().nullable(),
+    sourceJobId: z.uuid().nullable(), status: z.enum(['ready', 'revoked']), title: z.string(),
+    design: designSchema.nullable(), changeSummary: z.string().nullable(), createdAt: z.iso.datetime(),
+  })),
+  nextCursor: z.string().nullable(),
+  publishedVersionId: z.uuid().nullable(),
+  publicationRevision: z.int().nonnegative(),
+  publishedSlug: slugSchema.nullable(),
+});
+export const jobHistory = z.object({
+  items: z.array(z.object({
+    jobId: z.uuid(), mode: generationMode, instruction: z.string(), baseVersionId: z.uuid().nullable(),
+    resultVersionId: z.uuid().nullable(), retryOfJobId: z.uuid().nullable(), changeSummary: z.string().nullable(),
+    status: z.enum(['pending', 'running', 'succeeded', 'failed']), createdAt: z.iso.datetime(),
   })),
   nextCursor: z.string().nullable(),
 });

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { generationMode, designSchema } from './generation.js';
 import { slugSchema } from './play.js';
 
 export const maxImageBytes = 5 * 1024 * 1024;
@@ -23,9 +24,14 @@ export const sessionResponse = z.object({
 
 export const jobInput = z.object({ prompt: z.string().trim().min(1).max(4000).refine(validText), assetId: z.uuid().optional() }).strict();
 export const assetResponse = z.object({ assetId: z.uuid() });
-export const jobAccepted = z.object({ jobId: z.uuid() });
+export const jobAccepted = z.object({ jobId: z.uuid(), gameId: z.uuid().optional() });
 
 const jobErrorMessages: Readonly<Record<string, string>> = {
+  CONTENT_BLOCKED: '创意未通过合规检查，请修改需求后重新提交。',
+  PATCH_INVALID_OUTPUT: '模型返回的改写格式无效，请重试。',
+  BASE_VERSION_UNAVAILABLE: '基版已不可用，请选择其他版本。',
+  BASE_READ_INTERRUPTED: '多次尝试后仍无法读取基版，请稍后重试。',
+  SMOKE_UNAVAILABLE: '冒烟测试服务暂不可用，请稍后重试。',
   GENERATION_NOT_AVAILABLE: '输入检查已完成，游戏生成将在下一阶段开放。',
   ASSET_UNAVAILABLE: '任务无法读取所附图片，请重新上传后提交。',
   MODEL_NOT_CONFIGURED: '模型暂不可用，请联系维护者配置后再提交。',
@@ -55,11 +61,23 @@ const versionIdentity = z.strictObject({ gameId: z.uuid(), versionId: z.uuid() }
 export const previewResponse = versionIdentity.extend({
   manifestUrl: z.url({ protocol: /^https?$/ }), expiresAt: z.iso.datetime(),
 });
-export const publishInput = z.strictObject({ versionId: z.uuid() });
-export const publishResponse = versionIdentity.extend(publicationSchema.shape);
+export const publishInput = z.strictObject({ versionId: z.uuid(), expectedPublicationRevision: z.int().nonnegative().optional() });
+export const publishResponse = versionIdentity.extend({ ...publicationSchema.shape, publicationRevision: z.int().nonnegative().optional() });
 
 export const jobResponse = z.object({
   jobId: z.uuid(),
+  gameId: z.uuid().optional(),
+  mode: generationMode.optional(),
+  baseVersionId: z.uuid().nullable().optional(),
+  instruction: z.string().optional(),
+  retryOfJobId: z.uuid().nullable().optional(),
+  canRetry: z.boolean().optional(),
+  planning: z.object({ decision: z.literal('allow'), design: designSchema,
+    preservedRules: z.array(z.string()).optional(), changes: z.array(z.string()).optional() }).nullable().optional(),
+  changeSummary: z.string().nullable().optional(),
+  usage: z.object({ inputTokens: z.int().nonnegative().nullable(), outputTokens: z.int().nonnegative().nullable(),
+    totalTokens: z.int().nonnegative().nullable(), modelCalls: z.int().nonnegative(),
+    estimatedCostUsd: z.number().nonnegative().nullable(), estimateComplete: z.boolean() }).optional(),
   draftGameId: z.uuid().nullable().optional(),
   prompt: z.string(),
   assetId: z.uuid().nullable(),
@@ -74,12 +92,31 @@ export const jobResponse = z.object({
     summary: z.string(),
     durationMs: z.number().int().nonnegative().nullable(),
     at: z.iso.datetime(),
+    inputTokens: z.int().nonnegative().nullable().optional(),
+    outputTokens: z.int().nonnegative().nullable().optional(),
+    modelName: z.string().nullable().optional(),
+    diagnosticCodes: z.array(z.string()).nullable().optional(),
   })),
   result: versionIdentity.extend({
-    availability: z.enum(['ready', 'revoked']), publication: publicationSchema.nullable(), canPublish: z.boolean().optional(),
+    versionNumber: z.int().positive().optional(), availability: z.enum(['ready', 'revoked']), publication: publicationSchema.nullable(), canPublish: z.boolean().optional(),
   }).nullable(),
   error: z.object({ code: z.string(), step: z.string(), message: z.string() }).nullable(),
 });
 
 export type SessionUser = NonNullable<z.infer<typeof sessionResponse>['user']>;
 export type GenerationJob = z.infer<typeof jobResponse>;
+
+const assetSelection = z.discriminatedUnion('policy', [
+  z.strictObject({ policy: z.literal('inherit') }),
+  z.strictObject({ policy: z.literal('remove') }),
+  z.strictObject({ policy: z.literal('replace'), assetId: z.uuid() }),
+]);
+const revisionRequest = {
+  baseVersionId: z.uuid(),
+  instruction: jobInput.shape.prompt,
+  asset: assetSelection.optional(),
+};
+export const versionJobInput = z.discriminatedUnion('mode', [
+  z.strictObject({ mode: z.literal('iterate'), gameId: z.uuid(), ...revisionRequest }),
+  z.strictObject({ mode: z.literal('remix'), ...revisionRequest }),
+]);

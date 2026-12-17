@@ -116,6 +116,7 @@ function Works({ tab, onSessionExpired }: { tab: 'drafts' | 'published'; onSessi
                 to={tab === 'published' ? '/play/' + work.slug : '/studio/drafts/' + work.gameId}>
                 {tab === 'published' ? '查看作品' : '继续编辑'}
               </Link>
+              {tab === 'published' && <Link className="action" to={'/studio/drafts/' + work.gameId}>继续迭代</Link>}
             </div>
           </div>
         </li>;

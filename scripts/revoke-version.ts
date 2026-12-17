@@ -24,7 +24,8 @@ async function revoke() {
     `, [gameId, versionId, reason]);
     if (rowCount !== 1) return false;
     await connection.query(`
-      UPDATE games SET published_version_id = NULL, published_at = NULL
+      UPDATE games SET published_version_id = NULL, published_at = NULL,
+                       publication_revision = publication_revision + 1, publication_updated_at = clock_timestamp()
        WHERE id = $1 AND published_version_id = $2
     `, [gameId, versionId]);
     await connection.query('COMMIT');

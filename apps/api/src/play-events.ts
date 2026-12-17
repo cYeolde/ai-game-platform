@@ -39,9 +39,14 @@ export function registerPlayEvents(api: FastifyInstance, database: Pool, webOrig
       WITH published AS (
         SELECT g.id AS game_id, v.id AS version_id
           FROM games g JOIN game_versions v
-            ON v.game_id = g.id AND v.id = g.published_version_id
+            ON v.game_id = g.id
          WHERE g.id = $2 AND v.id = $3 AND v.status = 'ready'
            AND g.published_at IS NOT NULL AND v.manifest_key = $7
+           AND (v.id = g.published_version_id OR ($4 <> 'load_start'
+             AND v.superseded_at > statement_timestamp() - interval '10 minutes'
+             AND v.superseded_at <= statement_timestamp()
+             AND EXISTS (SELECT 1 FROM play_events p WHERE p.play_session_id = $1 AND p.game_id = $2
+               AND p.version_id = $3 AND p.event_type = 'load_start' AND p.created_at <= v.superseded_at)))
       ), stored AS (
         INSERT INTO play_events (play_session_id, game_id, version_id, event_type, duration_ms, error_code)
         SELECT $1, game_id, version_id, $4, $5, $6 FROM published

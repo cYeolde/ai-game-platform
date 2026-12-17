@@ -22,7 +22,6 @@ export async function lockDraftGame(connection: PoolClient, gameId: string, user
     SELECT published_version_id FROM games WHERE id = $1 AND author_id = $2 FOR NO KEY UPDATE
   `, [gameId, userId]);
   if (!game) throw draftMissing();
-  if (game.published_version_id) throw new RequestError(409, 'ALREADY_PUBLISHED', '作品已发布。');
 }
 
 type DraftRow = { prompt: string; asset_id: string | null; revision: number; updated_at: Date };
@@ -63,18 +62,18 @@ export function registerStudio(api: FastifyInstance, database: Pool, web: string
     const { rows: [row] } = await database.query<DraftRow & {
       latest_job: Draft['latestJob']; published_slug: string | null;
     }>(`
-      SELECT d.prompt, d.asset_id, d.revision, d.updated_at, ${jobSummary},
+      SELECT COALESCE(d.prompt, '') AS prompt, d.asset_id, COALESCE(d.revision, 1) AS revision,
+             COALESCE(d.updated_at, g.publication_updated_at, statement_timestamp()) AS updated_at, ${jobSummary},
              CASE WHEN g.published_version_id IS NOT NULL THEN g.slug END AS published_slug
-        FROM game_drafts d
-        JOIN games g ON g.id = d.game_id
+        FROM games g
+        LEFT JOIN game_drafts d ON g.id = d.game_id
         LEFT JOIN LATERAL (
-          SELECT id, status, result_version_id FROM generation_jobs
+          SELECT id, status, result_version_id, created_at FROM generation_jobs
            WHERE game_id = d.game_id
-           ORDER BY (result_version_id IS NOT NULL AND result_version_id = g.published_version_id) DESC NULLS LAST,
-                    created_at DESC, id DESC LIMIT 1
+           ORDER BY created_at DESC, id DESC LIMIT 1
         ) j ON true
         LEFT JOIN game_versions v ON v.id = j.result_version_id
-       WHERE d.game_id = $1 AND d.user_id = $2
+       WHERE g.id = $1 AND g.author_id = $2
     `, [gameId, user.id]);
     if (!row) throw draftMissing();
     return { gameId, prompt: row.prompt, assetId: row.asset_id, revision: row.revision,
@@ -130,7 +129,7 @@ export function registerStudio(api: FastifyInstance, database: Pool, web: string
     const { tab, limit = 12 } = query.data;
     const cursor = readCursor(query.data.cursor);
     const published = tab === 'published';
-    const timestamp = published ? 'g.published_at' : 'd.updated_at';
+    const timestamp = published ? 'g.published_at' : 'COALESCE(d.updated_at, g.publication_updated_at, j.created_at)';
     const { rows } = await database.query<{
       id: string; slug: string; title: string; updated_at: Date; cursor_at: string; latest_job: Draft['latestJob'];
     }>(`
@@ -142,11 +141,11 @@ export function registerStudio(api: FastifyInstance, database: Pool, web: string
         LEFT JOIN game_drafts d ON d.game_id = g.id
         LEFT JOIN game_versions p ON p.id = g.published_version_id AND p.status = 'ready'
         LEFT JOIN LATERAL (
-          SELECT id, status, result_version_id FROM generation_jobs
+          SELECT id, status, result_version_id, created_at FROM generation_jobs
            WHERE game_id = g.id ORDER BY created_at DESC, id DESC LIMIT 1
         ) j ON true
         LEFT JOIN game_versions v ON v.id = j.result_version_id
-       WHERE g.author_id = $1 AND ${published ? 'p.id IS NOT NULL' : 'd.game_id IS NOT NULL AND g.published_version_id IS NULL'}
+       WHERE g.author_id = $1 AND ${published ? 'p.id IS NOT NULL' : 'g.published_version_id IS NULL AND (d.game_id IS NOT NULL OR j.id IS NOT NULL OR g.publication_updated_at IS NOT NULL)'}
          AND ($2::timestamptz IS NULL OR (${timestamp}, g.id) < ($2, $3::uuid))
        ORDER BY ${timestamp} DESC, g.id DESC LIMIT $4
     `, [user.id, cursor?.at ?? null, cursor?.id ?? null, limit + 1]);

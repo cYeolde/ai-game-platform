@@ -5,6 +5,7 @@ import { assetResponse, imageMediaTypes, jobAccepted, jobInput, jobResponse, max
 import type { GenerationJob } from '../../../packages/contracts/src/create.js';
 import { draftInput, draftResponse, savedDraft } from '../../../packages/contracts/src/studio.js';
 import type { Draft } from '../../../packages/contracts/src/studio.js';
+import { IterationComposer, StudioHistory, useHistory } from './studio-history.js';
 import { GameFrame, loadManifest } from './game-frame.js';
 import { formatDuration, generationDuration, stageDuration } from './generation-duration.js';
 import { ApiError, displayError, jsonPost, requestApi } from './http.js';
@@ -12,7 +13,7 @@ import { ApiError, displayError, jsonPost, requestApi } from './http.js';
 const statuses = { pending: '等待领取', running: '构建中', failed: '生成失败', succeeded: '试玩就绪' };
 const steps: Record<string, string> = {
   queued: '排队中', checking_input: '检查创意与素材', planning: '理解创意与规划', coding: '编写互动代码',
-  validating: '安全与玩法校验', repairing: '自动修复代码', packaging: '构建运行包', uploading: '上传对象存储', completed: '版本就绪',
+  validating: '安全与玩法校验', smoke_testing: '运行期冒烟测试', repairing: '自动修复代码', packaging: '构建运行包', uploading: '上传对象存储', completed: '版本就绪',
 };
 
 type StageStatus = 'done' | 'healed' | 'active' | 'failed' | 'pending';
@@ -32,6 +33,7 @@ function deriveStageProgress(job: GenerationJob): { percent: number; stages: Pro
     planning: 0,
     coding: 1,
     validating: 2,
+    smoke_testing: 2,
     repairing: 2,
     packaging: 3,
     uploading: 3,
@@ -43,6 +45,7 @@ function deriveStageProgress(job: GenerationJob): { percent: number; stages: Pro
     planning: 26,
     coding: 48,
     validating: 68,
+    smoke_testing: 72,
     repairing: 74,
     packaging: 86,
     uploading: 93,
@@ -89,7 +92,7 @@ function deriveStageProgress(job: GenerationJob): { percent: number; stages: Pro
       activeDesc: job.step === 'repairing' ? '发现代码问题，AI 正在自动修复并复检…' : '正在执行 AST 安全白名单与协议校验…',
       doneDesc: '已通过 AST 安全白名单与运行协议校验',
       pendingDesc: '静态 AST 安全审查与自动修复',
-      steps: ['validating', 'repairing'],
+      steps: ['validating', 'smoke_testing', 'repairing'],
     },
     {
       title: '4. 打包并上传云端存储',
@@ -136,6 +139,7 @@ export function Create({ onSessionExpired, initialDraft }: { onSessionExpired: (
   const [params, setParams] = useSearchParams();
   const [draft, setDraft] = useState(initialDraft);
   const jobId = params.get('job') ?? draft?.latestJob?.jobId;
+  const [workspaceGameId, setWorkspaceGameId] = useState<string>();
   const [prompt, setPrompt] = useState(initialDraft?.prompt ?? '');
   const [removeAsset, setRemoveAsset] = useState(false);
   const [pendingImage, setPendingImage] = useState(false);
@@ -145,6 +149,80 @@ export function Create({ onSessionExpired, initialDraft }: { onSessionExpired: (
   const [saved, setSaved] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [activeJob, setActiveJob] = useState<GenerationJob>();
+  const currentJob = activeJob?.jobId === jobId ? activeJob : undefined;
+  const gameId = draft?.gameId ?? currentJob?.gameId ?? currentJob?.draftGameId ?? workspaceGameId;
+  const history = useHistory(gameId, (currentJob?.jobId ?? '') + ':' + (currentJob?.status ?? '') + ':' + (draft?.revision ?? ''),
+    onSessionExpired);
+  const versions = history.versions;
+  const versionId = params.get('version') ?? currentJob?.result?.versionId ?? versions?.publishedVersionId ?? versions?.items[0]?.versionId;
+  const selectedVersion = versions?.items.find((item) => item.versionId === versionId);
+  const busy = submitting || (currentJob?.status === 'pending' || currentJob?.status === 'running') ||
+    history.jobs?.items.some((job) => job.status === 'pending' || job.status === 'running') === true;
+  const retrySubmission = useRef<{ jobId: string; key: string }>(null);
+  const iterationSubmission = useRef<{ key: string; assetId?: string }>(null);
+
+  function selectJob(id: string) {
+    setParams({ job: id });
+  }
+
+  async function submitIteration(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!gameId || !selectedVersion || busy) return;
+    const form = event.currentTarget;
+    const body = new FormData(form);
+    const instruction = String(body.get('instruction') ?? '').trim();
+    if (!instruction) return;
+    const image = body.get('image');
+    setSubmitting(true);
+    setSubmitError('');
+    try {
+      const attempt = iterationSubmission.current ??= { key: crypto.randomUUID() };
+      if (image instanceof File && image.name) {
+        if (body.has('removeAsset')) throw new ApiError(400, '请选择替换或移除附图。');
+        if (image.size > maxImageBytes) throw new ApiError(413, '图片不能超过 5 MiB。');
+        if (!attempt.assetId) {
+          const upload = new FormData();
+          upload.append('image', image);
+          attempt.assetId = assetResponse.parse(await requestApi('/api/assets', { method: 'POST', body: upload })).assetId;
+        }
+      }
+      const asset = attempt.assetId ? { policy: 'replace', assetId: attempt.assetId }
+        : { policy: body.has('removeAsset') ? 'remove' : 'inherit' };
+      const request = jsonPost({ mode: 'iterate', gameId, baseVersionId: selectedVersion.versionId, instruction, asset });
+      const headers = new Headers(request.headers);
+      headers.set('Idempotency-Key', attempt.key);
+      const next = jobAccepted.parse(await requestApi('/api/jobs', { ...request, headers }));
+      iterationSubmission.current = null;
+      form.reset();
+      selectJob(next.jobId);
+      history.reload();
+    } catch (error) {
+      report(error);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function retryJob() {
+    if (!currentJob?.canRetry || busy) return;
+    setSubmitting(true);
+    setSubmitError('');
+    try {
+      if (retrySubmission.current?.jobId !== currentJob.jobId) {
+        retrySubmission.current = { jobId: currentJob.jobId, key: crypto.randomUUID() };
+      }
+      const next = jobAccepted.parse(await requestApi('/api/jobs/' + currentJob.jobId + '/retry', {
+        method: 'POST', headers: { 'Idempotency-Key': retrySubmission.current.key },
+      }));
+      retrySubmission.current = null;
+      selectJob(next.jobId);
+      history.reload();
+    } catch (error) {
+      report(error);
+    } finally {
+      setSubmitting(false);
+    }
+  }
   const submission = useRef<{ id: string; assetId?: string } | null>(null);
   const dirty = !!draft && (draft.prompt !== prompt.trim() || pendingImage || removeAsset);
 
@@ -236,6 +314,7 @@ export function Create({ onSessionExpired, initialDraft }: { onSessionExpired: (
           setPrompt('');
           onFileSelected(undefined);
         }
+        setWorkspaceGameId(response.gameId);
         setParams({ job: response.jobId });
       }
       submission.current = null;
@@ -246,7 +325,15 @@ export function Create({ onSessionExpired, initialDraft }: { onSessionExpired: (
     }
   }
 
+  const oldResult = currentJob?.result ?? undefined;
+  const previewVersion: NonNullable<GenerationJob['result']> | undefined = selectedVersion && gameId ? {
+    gameId, versionId: selectedVersion.versionId, versionNumber: selectedVersion.versionNumber, availability: selectedVersion.status,
+    publication: oldResult?.versionId === selectedVersion.versionId ? oldResult.publication : null,
+    canPublish: (oldResult?.versionId === selectedVersion.versionId ? oldResult.canPublish : undefined) ?? true,
+  } : params.has('version') ? undefined : oldResult;
   const editable = !draft?.publishedSlug;
+  const canIterate = selectedVersion?.status === 'ready' && !!gameId;
+  const showInitialForm = !canIterate && !versions?.items.some((item) => item.status === 'ready');
   return (
     <main className="container studio-page">
       <div className="studio-subbar">
@@ -266,7 +353,7 @@ export function Create({ onSessionExpired, initialDraft }: { onSessionExpired: (
 
       <div className="studio-layout">
         <div className="studio-left">
-          <form className="glass-card creator-form composer" onSubmit={submit} onChange={() => { submission.current = null; setSaved(false); }}>
+          {showInitialForm && <form className="glass-card creator-form composer" onSubmit={submit} onChange={() => { submission.current = null; setSaved(false); }}>
             <div className="form-field">
               <label htmlFor="game-prompt">游戏创意</label>
               <textarea id="game-prompt" name="prompt" rows={4} maxLength={4000} value={prompt}
@@ -303,11 +390,19 @@ export function Create({ onSessionExpired, initialDraft }: { onSessionExpired: (
               {dirty && !saveConflict && <small>保存修改后可以生成游戏。</small>}
             </>}
             {draft?.publishedSlug && <Link className="action secondary" to={'/play/' + draft.publishedSlug}>打开已发布作品</Link>}
-          </form>
+          </form>}
+          {history.jobs && versions && history.jobs.items.length > 0 && <StudioHistory jobs={history.jobs} versions={versions}
+            jobId={jobId} selectJob={selectJob} more={() => void history.more('jobs')} />}
+          {canIterate && <div onChange={() => { iterationSubmission.current = null; }}>
+            <IterationComposer versionNumber={selectedVersion.versionNumber} busy={busy} submit={submitIteration} />
+          </div>}
+          {!showInitialForm && submitError && <p className="form-error" role="alert">{submitError}</p>}
+          {history.error && <p className="form-error" role="alert">{history.error} <button onClick={history.reload}>重试读取</button></p>}
+          {currentJob?.canRetry && <button className="secondary" disabled={busy} onClick={() => void retryJob()}>一键重试</button>}
 
           {jobId && (
             <JobProgress key={jobId} jobId={jobId} onSessionExpired={onSessionExpired}
-              draftRevision={draft?.revision} inDraft={!!draft}
+              draftRevision={draft?.revision} expectedGameId={draft?.gameId} inDraft={!!draft}
               onJobUpdate={setActiveJob} />
           )}
         </div>
@@ -315,14 +410,33 @@ export function Create({ onSessionExpired, initialDraft }: { onSessionExpired: (
         <section className="studio-preview" aria-labelledby="studio-preview-title">
           <div className="preview-header">
             <h2 id="studio-preview-title">生成与预览</h2>
-            {activeJob?.result && (
-              <span className="meta">独立运行域预览</span>
-            )}
+            {versions && versions.items.length > 0 && <label>
+              版本 <select aria-label="版本" value={selectedVersion?.versionId ?? ''} onChange={(event) => {
+                iterationSubmission.current = null;
+                setParams(current => {
+                  const next = new URLSearchParams(current);
+                  next.set('version', event.target.value);
+                  return next;
+                });
+              }}>
+                {!selectedVersion && <option value="">选择版本</option>}
+                {versions.items.map((version) => <option key={version.versionId} value={version.versionId}>
+                  v{version.versionNumber} · {version.title}{version.versionId === versions.publishedVersionId ? '（线上）' : ''}
+                  {version.status === 'revoked' ? '（已撤销）' : ''}
+                </option>)}
+              </select>
+            </label>}
+            {versions?.nextCursor && <button type="button" className="secondary" onClick={() => void history.more('versions')}>加载更早的版本</button>}
           </div>
-          {jobId && activeJob?.result ? (
-            <VersionActions key={activeJob.result.versionId} jobId={jobId} version={activeJob.result}
+          {previewVersion ? (
+            <VersionActions key={previewVersion.versionId} jobId={jobId}
+              version={previewVersion} publicVersionId={versions?.publishedVersionId}
+              publicationRevision={versions?.publicationRevision} publicSlug={versions?.publishedSlug}
               onSessionExpired={onSessionExpired}
-              onPublished={(slug) => setDraft((current) => current && { ...current, publishedSlug: slug })} />
+              onPublished={(slug) => {
+                setDraft((current) => current && { ...current, publishedSlug: slug });
+                history.reload();
+              }} onConflict={history.reload} />
           ) : (
             <div className="preview-empty">
               <div style={{ fontSize: '22px' }} aria-hidden="true">✦</div>
@@ -339,10 +453,11 @@ export function Create({ onSessionExpired, initialDraft }: { onSessionExpired: (
   );
 }
 
-function JobProgress({ jobId, onSessionExpired, draftRevision, inDraft, onJobUpdate }: {
+function JobProgress({ jobId, onSessionExpired, draftRevision, expectedGameId, inDraft, onJobUpdate }: {
   jobId: string;
   onSessionExpired: () => void;
   draftRevision?: number;
+  expectedGameId?: string;
   inDraft: boolean;
   onJobUpdate: (job: GenerationJob | undefined) => void;
 }) {
@@ -359,6 +474,9 @@ function JobProgress({ jobId, onSessionExpired, draftRevision, inDraft, onJobUpd
         const response = await requestApi('/api/jobs/' + encodeURIComponent(jobId), { signal: controller.signal });
         if (controller.signal.aborted) return;
         const latest = jobResponse.parse(response);
+        if (expectedGameId && (latest.gameId ?? latest.draftGameId) !== expectedGameId) {
+          throw new ApiError(404, '这个任务不属于当前作品。');
+        }
         setJob(latest);
         onJobUpdate(latest);
         setError('');
@@ -381,7 +499,7 @@ function JobProgress({ jobId, onSessionExpired, draftRevision, inDraft, onJobUpd
       controller.abort();
       clearTimeout(timer);
     };
-  }, [jobId, onSessionExpired, draftRevision, onJobUpdate]);
+  }, [jobId, onSessionExpired, draftRevision, expectedGameId, onJobUpdate]);
 
   const progress = job ? deriveStageProgress(job) : null;
 
@@ -442,9 +560,19 @@ function JobProgress({ jobId, onSessionExpired, draftRevision, inDraft, onJobUpd
         <div className="job-log-content">
           <p className="meta" style={{ margin: 0 }}>任务 {jobId}{job && job.attempts > 0 ? ` · 第 ${job.attempts} 次领取` : ''}</p>
           {job && <p className="chat-message">{job.prompt}</p>}
+          {job?.planning && <div>
+            <p>{job.planning.design.mechanic}</p>
+            {job.planning.changes?.length ? <p>{job.planning.changes.join(' · ')}</p> : null}
+          </div>}
+          {job?.usage && job.usage.modelCalls > 0 && <p className="meta">
+            {job.usage.totalTokens ?? '暂无'} Token
+            {job.usage.estimatedCostUsd === null ? ' · 暂无估价'
+              : ' · 约 $' + job.usage.estimatedCostUsd.toFixed(6) + (job.usage.estimateComplete ? '' : '（部分调用）')}
+          </p>}
           {job && job.events.length > 0 && <ol className="job-events" aria-label="任务日志">
             {job.events.map((event, index) => <li key={index}>
               <strong>{event.agent}</strong> {event.summary}
+              {event.diagnosticCodes?.length ? ' · ' + event.diagnosticCodes.join(', ') : ''}
               {typeof event.durationMs === 'number' && <span className="meta"> ({formatDuration(event.durationMs)})</span>}
             </li>)}
           </ol>}
@@ -460,8 +588,12 @@ function JobProgress({ jobId, onSessionExpired, draftRevision, inDraft, onJobUpd
   );
 }
 
-function VersionActions({ jobId, version, onSessionExpired, onPublished }: {
-  jobId: string;
+function VersionActions({ jobId, version, publicVersionId, publicationRevision, publicSlug, onSessionExpired, onPublished, onConflict }: {
+  jobId?: string;
+  publicVersionId?: string | null;
+  publicationRevision?: number;
+  publicSlug?: string | null;
+  onConflict: () => void;
   version: NonNullable<GenerationJob['result']>;
   onSessionExpired: () => void;
   onPublished: (slug: string) => void;
@@ -474,10 +606,14 @@ function VersionActions({ jobId, version, onSessionExpired, onPublished }: {
   const [assetDrawn, setAssetDrawn] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [publishing, setPublishing] = useState(false);
-  const [publication, setPublication] = useState(version.publication);
+  const [optimisticPublication, setPublication] = useState<{ slug: string; publishedAt: string; revision?: number }>();
+  const publication = optimisticPublication && (publicationRevision === undefined || (optimisticPublication.revision ?? 0) >= publicationRevision)
+    ? optimisticPublication : publicVersionId === undefined ? version.publication
+      : publicVersionId === version.versionId && publicSlug ? { slug: publicSlug } : null;
   const [publishBlocked, setPublishBlocked] = useState(false);
   const canPublish = version.canPublish !== false && !publishBlocked;
-  const [availability, setAvailability] = useState(version.availability);
+  const [refreshedAvailability, setAvailability] = useState(version.availability);
+  const availability = version.availability === 'revoked' ? 'revoked' : refreshedAvailability;
   const [previewError, setPreviewError] = useState('');
   const [publishError, setPublishError] = useState('');
   const requests = useRef<AbortController | null>(null);
@@ -490,13 +626,12 @@ function VersionActions({ jobId, version, onSessionExpired, onPublished }: {
   }, []);
   const refresh = useCallback(async () => {
     const signal = requests.current?.signal;
-    if (!signal || signal.aborted) return;
+    if (!signal || signal.aborted || !jobId) return;
     try {
       const latest = jobResponse.parse(await requestApi('/api/jobs/' + jobId, { signal })).result;
       if (signal.aborted || !latest || latest.versionId !== version.versionId) return;
       setAvailability(latest.availability);
       setPublishBlocked(latest.canPublish === false);
-      setPublication(latest.publication);
       if (latest.availability === 'revoked') setLoad(undefined);
     } catch (error) {
       if (!signal.aborted && error instanceof ApiError && error.status === 401) onSessionExpired();
@@ -576,18 +711,19 @@ function VersionActions({ jobId, version, onSessionExpired, onPublished }: {
     setPublishError('');
     try {
       const raw = await requestApi('/api/games/' + version.gameId + '/publish', {
-        ...jsonPost({ versionId: version.versionId }), signal,
+        ...jsonPost({ versionId: version.versionId, expectedPublicationRevision: publicationRevision }), signal,
       });
       const result = publishResponse.parse(raw);
       if (result.gameId !== version.gameId || result.versionId !== version.versionId) throw new Error('Unexpected published version');
       if (!signal.aborted) {
-        setPublication({ slug: result.slug, publishedAt: result.publishedAt });
+        setPublication({ slug: result.slug, publishedAt: result.publishedAt, revision: result.publicationRevision });
         onPublished(result.slug);
       }
     } catch (error) {
       if (!signal.aborted) {
         report(error, setPublishError);
         if (error instanceof ApiError && error.code === 'PREVIEW_REQUIRED') setConfirmed(false);
+        if (error instanceof ApiError && error.code === 'PUBLICATION_CONFLICT') onConflict();
         void refresh();
       }
     } finally {
@@ -628,7 +764,7 @@ function VersionActions({ jobId, version, onSessionExpired, onPublished }: {
       <div className="version-dock-btns">
         {!publication && canPublish && previewReady && confirmed && (
           <button type="button" disabled={publishing} onClick={() => void publish()}>
-            {publishing ? '发布中…' : '发布'}
+            {publishing ? '发布中…' : publicVersionId ? '切换线上版本' : '发布'}
           </button>
         )}
       </div>

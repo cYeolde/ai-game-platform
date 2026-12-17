@@ -74,13 +74,13 @@ export function registerGameMutations(api: FastifyInstance, database: Pool, web:
     try {
       await connection.query('BEGIN');
       const { rows: [game] } = await connection.query<{
-        id: string; slug: string; published_at: Date | null; published_version_id: string | null;
+        id: string; slug: string; published_at: Date | null; published_version_id: string | null; publication_revision: number;
       }>(`
-        SELECT id, slug, published_at, published_version_id FROM games WHERE id = $1 AND author_id = $2 FOR UPDATE
+        SELECT id, slug, published_at, published_version_id, publication_revision FROM games WHERE id = $1 AND author_id = $2 FOR UPDATE
       `, [gameId, user.id]);
       if (!game) throw missing();
-      const { rows: [version] } = await connection.query<{ id: string; status: string; current_draft: boolean }>(`
-        SELECT v.id, v.status, ${matchesDraft} AS current_draft
+      const { rows: [version] } = await connection.query<{ id: string; status: string; current_draft: boolean; mode: string | null }>(`
+        SELECT v.id, v.status, j.mode, ${matchesDraft} AS current_draft
           FROM game_versions v
           LEFT JOIN generation_jobs j ON j.id = v.source_job_id
           LEFT JOIN game_drafts d ON d.game_id = v.game_id
@@ -88,12 +88,15 @@ export function registerGameMutations(api: FastifyInstance, database: Pool, web:
       `, [game.id, versionId]);
       if (!version) throw missing();
       if (version.status !== 'ready') throw unavailable();
-      if (game.published_version_id && game.published_version_id !== version.id) {
-        throw new RequestError(409, 'VERSION_CONFLICT', '此游戏已经发布了另一版本。');
-      }
       let publishedAt = game.published_at;
-      if (!publishedAt) {
-        if (!version.current_draft) {
+      let publicationRevision = game.publication_revision;
+      if (game.published_version_id !== version.id) {
+        const expected = input.data.expectedPublicationRevision;
+        if ((expected !== undefined && expected !== publicationRevision) ||
+            (expected === undefined && publicationRevision !== 0)) {
+          throw new RequestError(409, 'PUBLICATION_CONFLICT', '线上版本已更新，请刷新版本历史。');
+        }
+        if (!publishedAt && version.mode === 'create' && !version.current_draft) {
           throw new RequestError(409, 'STALE_DRAFT_VERSION', '作品基于旧草稿。请用当前草稿重新生成后发布。');
         }
         const { rowCount } = await connection.query(`
@@ -103,15 +106,22 @@ export function registerGameMutations(api: FastifyInstance, database: Pool, web:
              AND s.expires_at > clock_timestamp()
         `, [game.id, version.id, user.sessionHash]);
         if (!rowCount) throw new RequestError(409, 'PREVIEW_REQUIRED', '请重新完成预览后发布。');
-        const { rows: [updated] } = await connection.query<{ published_at: Date }>(`
-          UPDATE games SET published_version_id = $2, published_at = clock_timestamp()
-           WHERE id = $1 RETURNING published_at
+        await connection.query(`
+          UPDATE game_versions SET superseded_at = CASE WHEN id = $3 THEN clock_timestamp() END
+           WHERE game_id = $1 AND id IN ($2, $3)
+        `, [game.id, version.id, game.published_version_id]);
+        const { rows: [updated] } = await connection.query<{ published_at: Date; publication_revision: number }>(`
+          UPDATE games SET published_version_id = $2, published_at = COALESCE(published_at, clock_timestamp()),
+                           publication_revision = publication_revision + 1, publication_updated_at = clock_timestamp()
+           WHERE id = $1 RETURNING published_at, publication_revision
         `, [game.id, version.id]);
         if (!updated) throw new Error('Publish update returned no game');
         publishedAt = updated.published_at;
+        publicationRevision = updated.publication_revision;
       }
+      if (!publishedAt) throw new Error('Publication has no timestamp');
       await connection.query('COMMIT');
-      return { gameId: game.id, versionId: version.id, slug: game.slug, publishedAt: publishedAt.toISOString() };
+      return { gameId: game.id, versionId: version.id, slug: game.slug, publishedAt: publishedAt.toISOString(), publicationRevision };
     } catch (error) {
       await connection.query('ROLLBACK').catch(() => undefined);
       throw error;

@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { chromium, expect } from '@playwright/test';
 
 const [project] = process.argv.slice(2);
-assert.match(project ?? '', /^museplay-boundary(?:-[\w-]+)?$/);
+assert.match(project ?? '', /^(?:museplay-boundary(?:-[\w-]+)?|game-versions-check)$/);
 const baseURL = process.env.PLAYWRIGHT_BASE_URL;
 const runtime = process.env.PLAYWRIGHT_RUNTIME_ORIGIN;
 assert.ok(baseURL && runtime, 'Set the Web and Runtime origins for the isolated Compose project');

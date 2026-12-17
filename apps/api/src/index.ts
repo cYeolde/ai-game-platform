@@ -10,6 +10,8 @@ import { registerGameMutations } from './games.js';
 import { registerJobs } from './jobs.js';
 import { registerPlayEvents } from './play-events.js';
 import { registerStudio } from './studio.js';
+import { registerHistory } from './version-history.js';
+
 import { registerDiscovery } from './discovery.js';
 import { RequestError } from './request-errors.js';
 
@@ -66,6 +68,8 @@ api.get<{ Params: { slug: string } }>('/api/games/:slug', async (request, reply)
 registerAuth(api, database, web);
 registerJobs(api, database, web);
 registerStudio(api, database, web);
+registerHistory(api, database);
+
 registerDiscovery(api, database, web, runtime);
 registerGameMutations(api, database, web, runtime);
 registerPlayEvents(api, database, web);

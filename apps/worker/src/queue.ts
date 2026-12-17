@@ -1,4 +1,5 @@
 import { smokeVersion } from './smoke-runner.js';
+import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import type { AllowedPlan, AssetPolicy, Diagnostic, GameDesign, GenerationMode } from '../../../packages/contracts/src/generation.js';
@@ -57,7 +58,25 @@ export type Progress = {
   agent?: string; inputTokens?: number; outputTokens?: number; modelName?: string; repairNumber?: number; diagnosticCodes?: string[];
 };
 
+const priceSchema = z.strictObject({
+  model: z.string().min(1), version: z.string().min(1),
+  inputPerMillionUsd: z.number().min(0).max(1000), outputPerMillionUsd: z.number().min(0).max(1000),
+});
+
+function readPricing() {
+  const configured = process.env.MODEL_PRICING_JSON;
+  if (!configured) return null;
+  try { return priceSchema.parse(JSON.parse(configured)); }
+  catch { throw new Error('MODEL_PRICING_JSON has an invalid shape'); }
+}
+const pricing = readPricing();
+
 export async function recordProgress(database: Pick<Pool, 'query'>, job: Claim, progress: Progress) {
+  const billable = pricing && pricing.model === progress.modelName &&
+    progress.inputTokens !== undefined && progress.outputTokens !== undefined;
+  const cost = billable
+    ? Math.round(progress.inputTokens! * pricing.inputPerMillionUsd + progress.outputTokens! * pricing.outputPerMillionUsd)
+    : null;
   const { rowCount } = await database.query(`
     WITH updated AS (
       UPDATE generation_jobs SET
@@ -69,11 +88,11 @@ export async function recordProgress(database: Pick<Pool, 'query'>, job: Claim, 
       WHERE id = $1 AND claim_id = $2 AND status = 'running' AND lease_expires_at > clock_timestamp()
       RETURNING id, attempts, step
     )
-    INSERT INTO agent_events (job_id, attempt, agent, step, event_type, summary, duration_ms, input_tokens, output_tokens, model_name, repair_number, diagnostic_codes)
-    SELECT id, attempts, $8, step, $4, $5, $6, $9, $10, $12, $13, $14 FROM updated
+    INSERT INTO agent_events (job_id, attempt, agent, step, event_type, summary, duration_ms, input_tokens, output_tokens, model_name, repair_number, diagnostic_codes, estimated_cost_microusd, pricing_version)
+    SELECT id, attempts, $8, step, $4, $5, $6, $9, $10, $12, $13, $14, $15, $16 FROM updated
   `, [job.id, job.claim_id, progress.step, progress.type, progress.summary, progress.durationMs, progress.errorCode ?? null,
     progress.agent ?? 'Worker', progress.inputTokens ?? null, progress.outputTokens ?? null, progress.retryErrorCode ?? null,
-    progress.modelName ?? null, progress.repairNumber ?? null, progress.diagnosticCodes ?? null]);
+    progress.modelName ?? null, progress.repairNumber ?? null, progress.diagnosticCodes ?? null, cost, billable ? pricing.version : null]);
   return rowCount === 1;
 }
 
@@ -162,6 +181,18 @@ export async function commitVersion(database: Pool, job: Claim, manifest: GameMa
     if (!await lockClaim(connection, job)) {
       await connection.query('ROLLBACK');
       return false;
+    }
+    if (job.base_version_id) {
+      const base = await connection.query(`
+        SELECT 1 FROM game_versions v JOIN games g ON g.id = v.game_id
+         WHERE v.id = $1 AND v.status = 'ready' AND (g.author_id = $2 OR g.published_version_id IS NOT NULL)
+      `, [job.base_version_id, job.user_id]);
+      if (!base.rowCount) {
+        await recordProgress(connection, job, { step: 'uploading', type: 'failed', durationMs,
+          errorCode: 'BASE_VERSION_UNAVAILABLE', summary: '基版在生成期间已不可用。' });
+        await connection.query('COMMIT');
+        return false;
+      }
     }
     const versionId = manifest.versionId;
     const prefix = versionPrefix(job.game_id, versionId);
