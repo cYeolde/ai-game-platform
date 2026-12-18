@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test';
 import { gameDetailSchema, playEventSchema } from '../../packages/contracts/src/play.js';
 import type { PlayEvent } from '../../packages/contracts/src/play.js';
 
-const warehouse = '彩色货仓';
+const breakout = '星辉打砖块';
 const maze = '礁岸灯塔';
 
 test('seeded visitor plays both added samples and records a new round on restart', async ({ page }, info) => {
@@ -20,35 +20,27 @@ test('seeded visitor plays both added samples and records a new round on restart
 
   await page.goto('/discover');
   await expect(page.getByRole('link', { name: /星星接力/ })).toBeVisible();
-  const warehouseCard = page.getByRole('link', { name: new RegExp(warehouse) });
-  const warehouseArticle = page.getByRole('article').filter({ has: warehouseCard });
-  await warehouseArticle.getByRole('button', { name: '作品信息', exact: true }).click();
-  await expect(warehouseArticle.getByText('由 Create 生成')).toBeVisible();
+  const breakoutCard = page.getByRole('link', { name: new RegExp(breakout) });
+  const breakoutArticle = page.getByRole('article').filter({ has: breakoutCard });
+  await breakoutArticle.getByRole('button', { name: '作品信息', exact: true }).click();
+  await expect(breakoutArticle.getByText('由 Create 生成')).toBeVisible();
   await expect(page.getByRole('link', { name: new RegExp(maze) })).toBeVisible();
   await page.screenshot({ path: info.outputPath('home-three-samples.png') });
-  await warehouseArticle.getByRole('button', { name: '关闭作品信息' }).click();
-  await warehouseCard.click();
+  await breakoutArticle.getByRole('button', { name: '关闭作品信息' }).click();
+  await breakoutCard.click();
   await expect(page.getByText('游戏已就绪')).toBeVisible();
   const frame = page.locator('iframe');
   await expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
   const canvas = frame.contentFrame().locator('canvas');
   await expect(canvas).toBeVisible();
-  const box = await canvas.boundingBox();
-  if (!box) throw new Error('Canvas missing its bounds');
-  const scale = Math.min(box.width / 720, box.height / 450);
-  for (const x of [180, 360, 540]) {
-    const clickX = box.x + (box.width - 720 * scale) / 2 + x * scale;
-    const clickY = box.y + box.height / 2;
-    await page.mouse.move(clickX, clickY);
-    await page.mouse.down();
-    await page.waitForTimeout(65);
-    await page.mouse.up();
-    await page.waitForTimeout(65);
-  }
-  await expect(page.getByRole('heading', { name: '挑战成功' })).toBeVisible();
-  await expect(page.getByText('得分 3')).toBeVisible();
+  await canvas.click();
+  await page.keyboard.down('ArrowLeft');
+  await page.waitForTimeout(700);
+  await page.keyboard.up('ArrowLeft');
+  await expect(page.getByRole('heading', { name: '挑战结束' })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText(/得分 \d+/)).toBeVisible();
   await expect.poll(() => events.filter((event) => event.eventType === 'game_over').length).toBe(1);
-  await page.screenshot({ path: info.outputPath('color-warehouse-win.png') });
+  await page.screenshot({ path: info.outputPath('star-breakout-round.png') });
 
   await page.getByRole('button', { name: '再玩一次' }).click();
   await expect(page.getByText('游戏已就绪')).toBeVisible();

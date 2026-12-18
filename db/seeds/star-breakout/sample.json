@@ -1,0 +1,23 @@
+{
+  "slug": "game-f2ae3a0d-b913-4e99-8b19-61b2253c2194",
+  "description": "在点缀着稀疏星光的深蓝星空中，操控霓虹挡板反弹能量球，击碎两排发光棱镜砖。顶部中央的星核徽章与洋红、青蓝两排砖块交相辉映。",
+  "tags": [
+    "打砖块",
+    "霓虹星空",
+    "街机"
+  ],
+  "themeColor": "#0B1230",
+  "archive": {
+    "jobId": "989b6353-8862-4faf-9f70-d8c1db4638ed",
+    "publishedAt": "2026-12-18T05:05:43.621965Z",
+    "hashes": {
+      "assets/3459f1c1-8710-4bb1-b920-ee9ac51ecc0e.jpg": "d4bc86b04b4a0ec5e4e39465090f28a84a2cbe5908a5961b92606aab907f9018",
+      "cover.webp": "d0b2d147baee4cb6ddfb96ace6227ebe09e6be07741908c7ece973e1ce1c79f4",
+      "game.js": "76770d2d68c3a372849549ca70a3d2efb55e83ff33b11f2efa07f4d325bc18cd",
+      "index.html": "cc1efe3f38b636ac8517434cc25d104a307522e5b7e465548de1508614c6d1c7",
+      "manifest.json": "91fa041359c46f06f0ac1305a9c7a4e8a4f85aa91c7df66d1ab4606819c7bc44",
+      "runtime-shell.js": "42cb201016d8b8f36f0f157f3504ebcf0574c88ea51a795101315b70969d558c",
+      "runtime.css": "e8f4ccd4044ac2e570f13ec88ec43a8a9f3a0968decf3ebbc5e004373cfbdc7d"
+    }
+  }
+}

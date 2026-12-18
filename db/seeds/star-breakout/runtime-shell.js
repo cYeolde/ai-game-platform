@@ -52,7 +52,8 @@
                 }
             }
             const keys = new Set();
-            const pointer = { x: width / 2, y: height / 2, down: false };
+            const justPressed = new Set();
+            const pointer = { x: width / 2, y: height / 2, down: false, justPressed: false };
             const allowedKeys = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'a', 'd', 'w', 's', ' ']);
             const normalizeKey = (key) => key.length === 1 ? key.toLowerCase() : key;
             canvas.addEventListener('keydown', (event) => {
@@ -60,12 +61,16 @@
                 if (!allowedKeys.has(key))
                     return;
                 event.preventDefault();
+                if (!keys.has(key) && !event.repeat)
+                    justPressed.add(key);
                 keys.add(key);
             });
             canvas.addEventListener('keyup', (event) => keys.delete(normalizeKey(event.key)));
             window.addEventListener('blur', () => {
                 keys.clear();
+                justPressed.clear();
                 pointer.down = false;
+                pointer.justPressed = false;
             });
             function locatePointer(event) {
                 const rect = canvas.getBoundingClientRect();
@@ -76,9 +81,13 @@
                 canvas.focus();
                 canvas.setPointerCapture(event.pointerId);
                 locatePointer(event);
+                if (!pointer.down)
+                    pointer.justPressed = true;
                 pointer.down = true;
             });
             canvas.addEventListener('pointermove', locatePointer);
+            canvas.addEventListener('pointerup', () => { pointer.down = false; });
+            canvas.addEventListener('pointercancel', () => { pointer.down = false; pointer.justPressed = false; });
             canvas.addEventListener('lostpointercapture', () => { pointer.down = false; });
             render();
             canvas.focus();
@@ -88,10 +97,14 @@
                 const dt = Math.min(50, Math.max(0, now - lastFrame));
                 lastFrame = now;
                 try {
-                    const result = game.update(state, dt, Object.freeze({
+                    const input = Object.freeze({
                         keys: Object.freeze([...keys]),
+                        justPressed: Object.freeze([...justPressed]),
                         pointer: Object.freeze({ ...pointer }),
-                    }));
+                    });
+                    justPressed.clear();
+                    pointer.justPressed = false;
+                    const result = game.update(state, dt, input);
                     render();
                     if (result) {
                         if (result.outcome !== 'win' && result.outcome !== 'lose')

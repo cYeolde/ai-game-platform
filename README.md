@@ -11,7 +11,7 @@
 | 1 | **源码仓库** | [https://github.com/cYeolde/ai-game-platform](https://github.com/cYeolde/ai-game-platform)（40+ 次规范化 Conventional Commits） |
 | 2 | **Demo** | 本地一键运行完整版：Web [http://localhost:5173](http://localhost:5173) · 独立 Runtime `http://127.0.0.1:8081` |
 | 3 | **启动方式** | Docker Compose 一键编排全部服务（见下方「本地启动」） |
-| 4 | **测试数据** | 空卷自动导入 3 款基线样例（含 Create 归档《彩色货仓》）；本机演示库当前在线 8 款真库作品 → [样例与演示库实况](docs/DELIVERY.md#1-初始化样例与演示库实况) |
+| 4 | **测试数据** | 空卷自动导入 3 款基线样例（含 Create 真实生成归档《星辉打砖块》）；本地演示库在线 8 款真库作品 → [样例与演示库实况](docs/DELIVERY.md#1-初始化样例与演示库实况) |
 | 5 | **环境变量** | [.env.example](.env.example)（真实密钥仅存本地 `.env`；扩展配置明细见 [交付手册](docs/DELIVERY.md#4-环境变量明细与运维排障)） |
 | 6 | **系统设计文档** | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)（架构、接口、数据模型、Agent 编排取舍、产物协议、安全、OAuth、恢复与已知问题） |
 | 7 | **演示视频** | [Bilibili 演示视频（BV1PjUez3Ebn）](https://www.bilibili.com/video/BV1PjUez3Ebn/)（≤5 分钟，覆盖完整旅程与数据库/日志对账；分镜见 [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md)） |
