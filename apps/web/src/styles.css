@@ -321,8 +321,7 @@ button.glass-btn:not(:disabled):hover, a.action.glass-btn:hover {
 
 .landing-screen {
   position: relative;
-  height: calc(100dvh - 68px);
-  min-height: 520px;
+  min-height: max(520px, calc(100dvh - 68px));
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1021,13 +1020,12 @@ summary:hover { color: var(--ink); }
    ========================================================= */
 .play-page {
   width: min(100% - 36px, 960px);
-  height: calc(100dvh - 68px);
-  padding-block: 8px 16px !important;
+  min-height: calc(100dvh - 68px);
+  padding-block: 10px 20px !important;
   display: flex;
   flex-direction: column;
   justify-content: center;
   gap: 12px;
-  overflow: hidden;
 }
 .play-topbar {
   display: flex;
@@ -1068,11 +1066,12 @@ summary:hover { color: var(--ink); }
   align-items: center;
   justify-content: center;
   gap: 18px;
-  min-height: 0;
+  flex-shrink: 0;
 }
 .play-canvas-shell {
-  width: min(calc(100% - 88px), calc((100dvh - 280px) * 1.6), 760px);
+  width: min(calc(100% - 88px), max(420px, calc((100dvh - 340px) * 1.6)), 740px);
   min-width: 0;
+  flex-shrink: 0;
   padding: 10px;
   border-radius: 24px;
   background: linear-gradient(145deg, rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.44));
@@ -1244,6 +1243,9 @@ summary:hover { color: var(--ink); }
   font-size: 12.5px;
   line-height: 1.5;
   color: var(--ink-soft);
+  max-height: 84px;
+  overflow-y: auto;
+  padding-right: 4px;
 }
 
 /* =========================================================
@@ -2389,9 +2391,10 @@ button.version-more-btn {
 @media (max-width: 900px) {
   .game-feed, .work-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .studio-layout { grid-template-columns: minmax(0, 1fr); }
-  .play-page { height: auto; overflow: visible; justify-content: flex-start; }
+  .play-page { min-height: auto; justify-content: flex-start; }
   .play-stage-row { flex-direction: column; gap: 14px; }
   .play-canvas-shell { width: 100%; }
+  .instructions { max-height: none; overflow-y: visible; padding-right: 0; }
   .play-dock {
     flex-direction: row;
     flex-wrap: wrap;
@@ -2429,7 +2432,7 @@ button.version-more-btn {
   .account-nav { gap: 4px; }
   .account-nav .collection-link { padding: 0 8px; font-size: 12px; min-height: 30px; }
   .account-nav button.nav-logout, .account-nav a.nav-login { padding: 4px 10px; font-size: 12px; min-height: 30px; }
-  .landing-screen { height: calc(100dvh - 60px); min-height: 480px; padding-top: 24px; }
+  .landing-screen { min-height: max(480px, calc(100dvh - 60px)); padding-top: 24px; }
   .game-feed, .work-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .account-panel { padding: 26px 20px 22px; }
   .upload-cta-pill { display: none; }
@@ -2763,6 +2766,9 @@ button.history-more-btn {
 .remix-page {
   padding-top: 20px;
   padding-bottom: 48px;
+}
+.remix-page .play-topbar {
+  margin-bottom: 14px;
 }
 .remix-layout {
   display: grid;
