@@ -205,7 +205,7 @@ Node.js 22+ 下，将 `OPENAI_API_KEY`、`OPENAI_BASE_URL` 和 `OPENAI_MODEL` �
 | P2 · Auth 与任务 | ☑ 注册、会话恢复、退出和页面/API 权限通过<br>☑ 图片上传、任务状态、Worker 进度与重启恢复通过 | [权限、真实任务与租约恢复证据](evidence/p2/README.md) |
 | P3 · 生成与发布 | ☑ 两个 Agent 完成真实生成，Validator 校验与两次修复上限已验证<br>☑ 两种真实生成玩法完成预览、发布与访客游玩 | [P3 真实模型与联调证据](evidence/p3/README.md) |
 | P4 · 验证与样例 | ☑ 空环境有三个可玩样例并标注 Create 来源<br>☑ 四类 Play 事件、错误恢复和安全隔离验收通过 | [测试输出、样例来源与事件记录](evidence/p4/README.md) |
-| P5 · 面试交付 | ☑ 复跑 README、红线审计与三模式真实全链路验收通过，文档与证据齐备<br>☐ 录制 ≤5 分钟演示视频并同步推送远端仓库 | [P5 终版收口与全链路实测证据](evidence/p5/README.md) |
+| P5 · 面试交付 | ☑ 复跑 README、红线审计与三模式真实全链路验收通过，文档与证据齐备<br>☑ 录制 ≤5 分钟演示视频并填入 README（[BV1PjUez3Ebn](https://www.bilibili.com/video/BV1PjUez3Ebn/)）<br>☐ 执行 `git push` 同步远端仓库 | [P5 终版收口与全链路实测证据](evidence/p5/README.md) |
 
 ### 多轮版本迭代 Milestone
 

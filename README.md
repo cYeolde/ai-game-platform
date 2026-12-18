@@ -8,17 +8,17 @@
 
 | # | 必交项 | 状态与路径 |
 | --- | --- | --- |
-| 1 | **源码仓库** | [https://github.com/cYeolde/ai-game-platform](https://github.com/cYeolde/ai-game-platform)（本地可审阅 35+ 次规范化 Conventional Commits，提交前执行 `git push` 同步远端） |
+| 1 | **源码仓库** | [https://github.com/cYeolde/ai-game-platform](https://github.com/cYeolde/ai-game-platform)（40 次规范化 Conventional Commits，完整覆盖 P0–P5 与各项迭代验收） |
 | 2 | **Demo** | 本地一键运行完整版：Web [http://localhost:5173](http://localhost:5173) · 独立 Runtime `http://127.0.0.1:8081`（完整启动与验证见下方「本地启动」） |
 | 3 | **启动方式** | Docker Compose 一键编排 Web、API、Worker、Smoke、Runtime、PostgreSQL、MinIO 及自动初始化（见下方「本地启动」） |
 | 4 | **测试数据** | 空卷首次启动自动导入 3 款基线样例（含 1 款真实 Create 归档《彩色货仓》）；默认演示库另含 6 款真实生成/迭代/Remix 线上作品（见下方「初始化样例与演示库」） |
 | 5 | **环境变量** | [.env.example](.env.example)（完整列出变量名称与用途，所有真实密钥均位于仓库外 `.env`） |
 | 6 | **系统设计文档** | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)（完整回答总体架构与接口、数据模型、Agent 编排与取舍、远端产物协议、安全设计、OAuth 接入与设计、失败恢复、可观测性与已知问题） |
-| 7 | **演示视频** | `[待录制并填入 ≤5 分钟视频链接]`（录制脚本见 [docs/SPEC.md · 4 分 50 秒录制脚本](docs/SPEC.md#4-分-50-秒录制脚本)，下方附现场核对数据库与日志命令） |
+| 7 | **演示视频** | [Bilibili 演示视频（BV1PjUez3Ebn）](https://www.bilibili.com/video/BV1PjUez3Ebn/)（≤5 分钟，覆盖发现、登录、带图生成、迭代切换、访客 Play 动态加载、数据库与服务日志对账及退出守卫；完整分镜见 [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md)） |
 | 8 | **技术栈说明** | 见下方「技术栈与选型理由」 |
 | 9 | **测试与验证证据** | 见下方「测试与验证证据索引」（含 P1–P5 全部阶段实测日志、截图与 SQL 核验） |
 | 10 | **完成度说明** | 见下方「完成度、Mock 范围与一周迭代规划」 |
-| 11 | **AI 协作记录** | [docs/AI_COLLABORATION_LOG.md](docs/AI_COLLABORATION_LOG.md)（含交付前汇总、工具/模型、贡献比例估算口径、关键 Prompt 与典型人工修正案例） |
+| 11 | **AI 协作记录** | [docs/AI_COLLABORATION_LOG.md](docs/AI_COLLABORATION_LOG.md)（含协作总览、贡献比例、关键 Prompt、典型人工修正与阶段证据） |
 
 ## 本地启动
 
@@ -41,7 +41,7 @@ Compose 默认值可直接用于本地演示与游玩全部基线样例。`POSTG
 | `OPENAI_REASONING_EFFORT` | 可选 | 模型与网关支持时指定思考强度（`none` / `minimal` / `low` / `medium` / `high` / `xhigh`），留空使用网关默认值。 |
 | `PREVIEW_SIGNING_KEY` | 预览必填 | API 与 Runtime 签发/验证 10 分钟预览凭证的密钥，可用 `openssl rand -hex 32` 生成。 |
 | `GITHUB_CLIENT_ID`、`GITHUB_CLIENT_SECRET` | 可选 | 启用真实 GitHub OAuth 登录与账号绑定（回调地址填 `${WEB_ORIGIN}/api/auth/oauth/github/callback`）；留空时显式禁用，直访返回 `503 OAUTH_NOT_CONFIGURED`。 |
-| `SMTP_HOST`、`SMTP_PORT`、`SMTP_SECURE`、`SMTP_USER`、`SMTP_PASS`、`SMTP_FROM` | 注册必填 | 启用真实邮箱注册校验（DNS MX 预检 + 通用 SMTP 发送 6 位验证码，支持 QQ/163 465 SSL、Gmail/Outlook 587 STARTTLS 及阿里云邮件推送）；留空时严格禁用邮箱注册并返回 `503 EMAIL_NOT_CONFIGURED`。 |
+| `SMTP_HOST`、`SMTP_PORT`、`SMTP_SECURE`、`SMTP_USER`、`SMTP_PASS`、`SMTP_FROM` | 注册必填 | 启用真实邮箱注册校验（DNS MX 预检 + 通用 SMTP 发送 6 位验证码，支持 QQ/163 465 SSL、Gmail/Outlook 587 STARTTLS 及阿里云邮件推送）；留空时严格禁用邮箱注册并返回 `503 EMAIL_NOT_CONFIGURED`。另支持可选 `SMTP_TIMEOUT_MS` 与 `EMAIL_CODE_IP_HOURLY_LIMIT`。 |
 | `MODEL_PRICING_JSON` | 可选 | 填写匹配模型名、费率版本及每百万 Token 美元单价，供 Studio 展示估算成本覆盖状态。 |
 
 配置后执行 `docker compose up --build -d` 生效。
@@ -56,7 +56,7 @@ Compose 默认值可直接用于本地演示与游玩全部基线样例。`POSTG
 | Smoke | Compose 内部无网隔离容器（`network_mode: none`），经共享 Unix Socket 向 Worker 提供运行期冒烟测试 |
 | Runtime | `http://127.0.0.1:8081`（独立运行域） |
 | PostgreSQL、MinIO | 仅开放给 Compose 内网（`postgres:5432`、`minio:9000`） |
-| 初始化 | `init` 串行执行 `001`–`011` 迁移与样例导入后正常退出，`minio-runtime-access` 随后配置三组存储身份 |
+| 初始化 | `init` 串行执行 `001`–`012` 迁移与样例导入后正常退出，`minio-runtime-access` 随后配置三组存储身份 |
 
 ## 初始化样例与演示库
 
@@ -105,8 +105,9 @@ docker compose exec -T api npm run revoke-version -- GAME_ID VERSION_ID "下架�
 - **演示与排障关联查询**（在演示视频或现场审查时核对数据库记录与运行日志）：
 
 ```sh
-docker compose logs --tail=80 api worker runtime
-docker compose exec -T postgres psql -U game -d game -c "SELECT g.slug, v.title, v.version_number, g.publication_revision, g.remixed_from_version_id IS NOT NULL AS is_remix FROM games g JOIN game_versions v ON v.id = g.published_version_id ORDER BY g.published_at DESC;"
+docker compose logs --tail=60 web api worker runtime
+docker compose exec -T postgres psql -U game -d game -c "SELECT g.slug, v.title, v.version_number, g.publication_revision, g.remixed_from_version_id IS NOT NULL AS is_remix, v.manifest_key FROM games g JOIN game_versions v ON v.id = g.published_version_id ORDER BY g.published_at DESC LIMIT 10;"
+docker compose exec -T postgres psql -U game -d game -c "SELECT j.id AS job_id, j.mode, j.status, j.step, count(e.id) AS events, sum(e.input_tokens) AS in_tok, sum(e.output_tokens) AS out_tok FROM generation_jobs j LEFT JOIN agent_events e ON e.job_id = j.id GROUP BY j.id ORDER BY j.created_at DESC LIMIT 5;"
 ```
 
 ## 开发检查与测试验证
@@ -122,7 +123,7 @@ npm run test:e2e
 ```
 
 - 自动化测试中会注册账号、生成或发布作品的场次使用独立 Compose 项目与空数据卷（保留默认站点干净可演示）。
-- 仅在明确启用隔离测试配置（如 `tests/fixtures/compose.p3.yaml`、`compose.github-oauth.yaml`、`compose.real-smoke-fault.yaml`）时才挂载显式 HTTP 替身，用于确定性验证超时、修复耗尽与 OAuth 边界；**所有正式启动、默认环境及真实生成验收均零 Mock**。
+- 仅在明确启用隔离测试配置（如 `tests/fixtures/compose.p3.yaml`、`compose.github-oauth.yaml`、`compose.smtp.yaml`、`compose.real-smoke-fault.yaml`）时才挂载显式测试替身，用于确定性验证超时、修复耗尽、SMTP 边界与 OAuth 边界；**所有正式启动、默认环境及真实生成验收均零 Mock**。
 
 ### 测试与验证证据索引
 
@@ -137,6 +138,7 @@ npm run test:e2e
 | 多轮版本迭代与 Smoke 校验 | [docs/evidence/version-iteration/README.md](docs/evidence/version-iteration/README.md)（StateGraph、独立无网 Smoke、版本切换/回滚、真实模型运行故障修复） |
 | 搜索统计、Play Remix 与 GitHub OAuth | [docs/evidence/bonus-polish/README.md](docs/evidence/bonus-polish/README.md)（搜索/标签/统计、Play Remix 溯源、GitHub OAuth 全流程 29 项 E2E） |
 | **P5 · 终版收口与全链路实测** | [docs/evidence/p5/README.md](docs/evidence/p5/README.md)（红线审计、去重、一次性/迭代/Remix 三链路真实生成入库、Remix 换图 Bug 修复与 45 项单测通过） |
+| 真实邮箱注册校验（SMTP + DNS MX） | [docs/SPEC.md · 第 11 节](docs/SPEC.md#11-真实邮箱注册校验smtp--dns-mx--验证码)（迁移 `012`、DNS MX/Null MX 预检、通用 SMTP 验证码、5 项新增单测至 50 项与 30 项隔离 E2E 全通） |
 
 ## 完成度、Mock 范围与一周迭代规划
 
@@ -150,6 +152,7 @@ npm run test:e2e
   - 多轮版本迭代（`IterationPlanner` + `Patcher`）、按版本递归血缘附图继承/替换/移除、线上版本原子切换、历史回滚与 10 分钟旧版读取宽限；
   - Play 页一键 Remix 二创工作区与公开「改编自」溯源（源作品下架自动隐藏）；
   - 纵深安全沙箱（Acorn AST 白名单 + 40k 复杂度预算 + 独立无网 Smoke 容器 + `sandbox="allow-scripts"` + 版本级严格 CSP + 三组最小权限 S3 身份 + 维护者下架命令）；
+  - **真实邮箱注册校验**：DNS MX（含 RFC 7505 Null MX）域名预检 + 通用 SMTP（465 SSL / 587 STARTTLS）发送 6 位验证码，支持 60 秒冷却、单邮箱/单 IP 频控、5 次错码锁定与注册事务内 `FOR UPDATE` 原子消费（未配置 SMTP 时严格返回 `503 EMAIL_NOT_CONFIGURED`）；
   - **GitHub OAuth 真实接通**（PKCE S256、`SameSite=Lax` 跨站绑定、单次原子 `state`、已验证主邮箱、防自动合并接管、密码复核绑定/解绑与防锁死 `409 LAST_AUTH_METHOD`）。
 
 ### 未完成与 Mock 范围
@@ -157,8 +160,7 @@ npm run test:e2e
 - **Mock 范围**：**默认运行环境、在线演示库及所有端到端真实模型验收均不使用任何 Mock**。仅有隔离自动化测试套件在显式挂载 `tests/fixtures/compose.*.yaml` 时启用局部 HTTP 测试替身（限定于模拟模型固定超时/连续语法错误或离线 OAuth 提供方回调），且任务日志明确标注「测试模型替身」，生产代码严禁错误时自动降级。
 - **尚未接通 / 设计态项**：
   - Google OAuth（已完成完整方案设计并预留数据库约束与状态表，详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#6-google-与-github-oauth-接入与设计)，未接入 Google Cloud 凭证）；
-  - 公网线上部署地址（当前提供完整本地 Docker Compose 一键运行与验收方案）；
-  - 5 分钟演示视频链接（留待最终录屏后填入上方索引表）。
+  - 公网线上部署地址（当前提供完整本地 Docker Compose 一键运行与验收方案）。
 
 ### 再给一周的优先迭代计划
 

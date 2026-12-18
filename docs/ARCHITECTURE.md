@@ -11,6 +11,7 @@ flowchart LR
   API --> PG[("PostgreSQL 17")]
   API -->|"S3_UPLOAD_* (仅 uploads/*)"| MinIO[("MinIO 私有桶")]
   API -->|"PKCE + state 回调"| GitHub["GitHub OAuth (已接通)"]
+  API -->|"DNS MX 预检 + SMTP 验证码"| SMTP["SMTP 邮件服务"]
 
   Worker["Worker · 独立 Node 进程"] -->|"FOR UPDATE SKIP LOCKED + 租约"| PG
   Worker -->|"S3_WORKER_* (读 uploads/* 写 games/*)"| MinIO
@@ -21,7 +22,7 @@ flowchart LR
   Runtime -->|"校验发布指针或预览凭证"| PG
   Runtime -->|"S3_RUNTIME_* (只读 games/*)"| MinIO
 
-  Init["init · 迁移 001–011 与样例导入"] --> PG
+  Init["init · 迁移 001–012 与样例导入"] --> PG
   Init --> MinIO
   Access["minio-runtime-access · 配置 3 组最小权限"] --> MinIO
 ```
@@ -60,6 +61,7 @@ erDiagram
   users ||--o{ sessions : "has"
   users ||--o{ oauth_accounts : "binds"
   users ||--o{ oauth_states : "initiates"
+  email_verification_codes }o..o| users : "verifies_email"
   users ||--o{ assets : "uploads"
   users ||--o{ games : "authors"
   games ||--o| game_drafts : "has_draft"
@@ -163,6 +165,7 @@ flowchart TD
 | **生成代码执行隔离（纵深防御）** | 第一层：**Acorn AST Validator** 拒绝 `fetch`/`XMLHttpRequest`/`WebSocket`/`eval`/`Function`/`window`/`document`/动态属性访问/原型链属性/模块导入，限制循环次数（≤128）、嵌套乘积（≤512）与 40,000 加权复杂度预算；第二层：**独立 Smoke 容器** 在 `network_mode: none`、`read_only: true`、`cap_drop: [ALL]`、`mem_limit: 256m`、`pids_limit: 64` 下限时实跑验证；第三层：**浏览器沙箱** 独立运行域（`127.0.0.1:8081`）+ `iframe sandbox="allow-scripts"` + 严格版本级 CSP（`default-src 'none'; connect-src 'none'; frame-ancestors http://localhost:5173; sandbox allow-scripts`）。 |
 | **密钥与最小权限** | 真实 API Key、预览签名密钥与 OAuth 密钥仅通过服务端环境变量注入且永不进入前端包或运行包；MinIO 拆分为三组独立凭证：`S3_UPLOAD_*`（API 仅读写 `uploads/*`）、`S3_WORKER_*`（Worker 读 `uploads/*` 读写 `games/*`）、`S3_RUNTIME_*`（Runtime 仅读 `games/*`）；密码采用随机盐 `scrypt`，会话与预览凭证数据库仅存 SHA-256 摘要。 |
 | **权限隔离与资源限额** | 草稿、素材、任务、版本历史与预览均在服务端按作者 `user_id` 校验；跨作者 Remix 仅允许访问源作品当前公开或曾公开的 `ready` 版本；`POST /api/jobs` 在用户行锁内限制并发 ≤2、每小时 ≤10；`POST /api/play-events` 校验同源来源并执行每客户端 120 次/分、每进程 6,000 次/分限流。 |
+| **邮箱注册真实性与防刷** | 注册发码前校验 DNS MX（拒绝无 MX 与 RFC 7505 Null MX）；通过公网强制 TLS 的 SMTP 发送 6 位随机验证码并在库内仅存加盐 SHA-256 摘要；执行同邮箱 60 秒冷却、小时发码上限、单 IP 频控、5 次错码锁定与注册事务 `FOR UPDATE` 原子消费；未配置 SMTP 时严格返回 `503 EMAIL_NOT_CONFIGURED`，绝不静默跳过校验。 |
 
 ## 6. Google 与 GitHub OAuth 接入与设计
 
