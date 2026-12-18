@@ -80,7 +80,7 @@ function RemixWorkspace({ slug, onSessionExpired }: { slug: string; onSessionExp
       throw new Error('图片大小不能超过 5 MiB。');
     }
     const body = new FormData();
-    body.set('file', file);
+    body.append('image', file);
     const uploaded = assetResponse.parse(await requestApi('/api/assets', { method: 'POST', body }));
     return uploaded.assetId;
   }

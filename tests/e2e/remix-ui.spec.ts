@@ -54,10 +54,14 @@ test('guest clicks Remix from Play, signs in, generates, publishes with provenan
   expect(forbiddenRemix.status()).toBe(404);
   expect(await forbiddenRemix.json()).toMatchObject({ code: 'BASE_VERSION_UNAVAILABLE' });
 
-  // Submit Remix via UI -> lands on Studio draft/job page -> wait -> preview -> publish.
+  // Submit Remix via UI with a replacement image upload -> lands on Studio draft/job page -> wait -> preview -> publish.
   await page.getByLabel('你的二创想法').fill('把星星接力改成更快节奏的霓虹版');
+  await page.getByRole('radio', { name: '上传新图片替换' }).check();
+  await page.locator('#remix-image').setInputFiles('db/seeds/star-catcher/cover.png');
+  const uploaded = page.waitForResponse((res) => res.url().endsWith('/api/assets') && res.request().method() === 'POST');
   const submitted = page.waitForResponse((res) => res.url().endsWith('/api/jobs') && res.request().method() === 'POST');
   await page.getByRole('button', { name: '开始 Remix 生成' }).click();
+  expect((await uploaded).status()).toBe(201);
   const accepted = jobAccepted.parse(await (await submitted).json());
   await expect(page).toHaveURL(new RegExp(`/studio/drafts/${accepted.gameId}\\?job=${accepted.jobId}$`));
 

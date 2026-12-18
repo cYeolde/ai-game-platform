@@ -17,10 +17,16 @@
 
 ## 交付前汇总
 
-- **使用的工具与场景**。从实际条目归纳工具、模型和用法。
-- **AI 贡献比例**。待完成项目后估算，注明按工时、任务数量或产出范围中的哪种口径计算，并说明 AI 与人工各自负责的部分。
-- **关键 Prompt 与人工修正案例**。挑能体现问题、判断、修正和验证的条目。
-- **Review 和测试方法**。汇总已执行的检查，附可复查的证据路径。
+- **使用的工具与场景**。全周期使用 **Codex（GPT-6 / GPT-6.2 Sol）** 与 **Antigravity（Gemini，High 推理强度）** 协作完成架构推演、前后端与 Worker/Runtime 编码、SQL 迁移、单测与 E2E 用例编写、缺陷定位及文档同步；配套使用 **OrbStack Docker Compose**、**PostgreSQL 17**、**MinIO**、**Vitest**、**Playwright（Chromium / Chrome）** 与内置浏览器进行全链路真实依赖验证。
+- **AI 贡献比例与估算口径**。按代码与测试/文档初稿产出范围估算，**AI 贡献约 90%–93%**（负责规格落地代码、11 份 SQL 迁移、StateGraph 编排、Acorn AST Validator、Smoke 容器、React Liquid Glass 前端、45 项单测与 12 份 Playwright E2E 规格及文档起草），**人工贡献约 7%–10%**（负责拆解里程碑与红线边界、架构与安全取舍拍板、视觉与交互体验评审、真实浏览器与多轮生成手感实测、发现逻辑漏洞并定向要求重构及最终验收入库）。
+- **关键 Prompt 与代表性人工修正案例**。
+  1. **P1 只读红线复核与最小权限拆分**：人工要求「先别改代码，对照红线只读 review」，暴露出初版 Runtime 复用 MinIO 管理员凭证及 Shell 从 URL fragment 取来源的问题，随即拆分为独立只读身份并由 Runtime 注入 `<meta name="game-web-origin">`。
+  2. **P3 多模态入参决策与服务端预览确认**：人工评审 P3 方案时拍板「有附图时让 Planner 直接读图」，并在严格工程复核中发现初版仅靠前端按钮强制先预览、缺乏服务端闭环，随即补齐 `preview_grants` 会话绑定、Shell `asset-drawn` 实绘上报及发布事务强校验。
+  3. **P3 批量 AST 诊断与 40k 复杂度预算**：针对《接星星》《橘猫宇航员》真实生成多次触碰复杂度和单条报错耗尽修复机会的问题，人工要求「一次收多条具体诊断并写明修法」，将 Validator 升级为单轮最多返回 12 条行列级诊断、加权预算调优至 40,000，并将 Coder/Patcher 超时延长至 150 秒。
+  4. **卡片内上滑抽屉与默认站验收规范**：人工视觉巡检明确「抽屉在卡片内展开且尺寸不变」，并在发现默认 5173 站点未同步重建后，将「验收后必部署并核验默认站、写库自动化走隔离卷」沉淀为 `AGENTS.md` 硬规则。
+  5. **多轮迭代附图血缘重构**：人工追问三次迭代附图继承逻辑并指出「上传新图与勾选移除互斥却允许同时操作不合理」，拍板采用方案 A——后端 PostgreSQL 递归 CTE 追溯版本真实附图血缘 + 前端单槽位所见即所得交互。
+  6. **P5 真实全链路测试捕获 Remix 换图上传 Bug**：在最终收口跑通 Play 页 Remix 并选择「上传新图片替换」时，真实浏览器立即触发 `400 IMAGE_REQUIRED`，定位到 `apps/web/src/remix.tsx` 误用 `FormData` 字段名 `file` 而非后端要求的 `image`（原 E2E 仅测了 `inherit` 未覆盖 `replace`），当场修复、重建部署并补齐 E2E 回归用例。
+- **Review 和测试方法**。建立四层递进校验：① 干净 Node 22 容器执行 `npm ci`、`eslint`、`tsc --noEmit`、45 项 Vitest 单测与 `vite build`；② 隔离 Compose 项目执行空卷 `001→011` 初始化、历史卷原地升级、故障注入（Worker 强杀、MinIO 暂停、模型超时、AST/Smoke 修复耗尽、OAuth 重放/抢绑/防锁死）与 29+ 项 Playwright E2E；③ 默认环境零 Mock 跑通真实 `gpt-6.2-sol` 的一次性创作、多轮迭代升级与真实 Remix 全链路及访客游玩；④ 提交前逐一执行 `git status`、`git diff --cached` 与密钥泄露扫描，确保仓库无 `.env` 或真实凭证。
 
 ## 2026-12-16 · P1 Compose 与远端 Play
 
@@ -176,3 +182,12 @@
 - **AI 出错与人工修正**。静态类型检查首轮发现 `discovery.ts` 联合解析后的 `q` 窄化报错以及 `github-oauth.mjs` 在 `checkJs` 下的隐式 `any`，随即拆分查询分支并补全 JSDoc 类型后通过。首轮 Playwright `github-oauth.spec.ts` 在退出登录后因 `/login` 页面与导航栏同时存在「登录」链接触发 strict mode 冲突，改为校验路由跳回 `/login` 后全量通过。
 - **Review 与验证**。Node 22 容器通过 `npm ci`、`npm run lint`、`npm run typecheck`、45 项 Vitest 单测和生产构建；隔离 Compose（显式启用 `responses-fixture` 与跨源 `github-oauth-fixture`，其余均为真实服务）完成 `001 → 011` 初始化及 29 项 Playwright 端到端用例全通，并实测撤销源作品后子 Remix 作品隐藏 `remixedFrom`。随后重建默认 Compose 站点 `http://localhost:5173`（保留原数据库与 MinIO 卷），完成 `009 → 011` 原地升级、未配置 OAuth 返回 `503 OAUTH_NOT_CONFIGURED` 核验与 6 项访客浏览器回归。
 - **证据与待办**。在本地 `.env` 填入真实 `GITHUB_CLIENT_ID` 与 `GITHUB_CLIENT_SECRET` 并重启 `api` 即可在线演示真实 GitHub 授权回调。[验收证据](evidence/bonus-polish/README.md) · [oauth.ts](../apps/api/src/oauth.ts) · [remix.tsx](../apps/web/src/remix.tsx) · [account.tsx](../apps/web/src/account.tsx)
+
+### 2026-12-18 · P5 终版收口、真实全链路验证与文档补齐
+
+- **目标、工具和模型**。用 Antigravity（Gemini，High 推理强度）、Node 22 容器、OrbStack Docker Compose、PostgreSQL 17、MinIO、内置浏览器及真实 `gpt-6.2-sol` 完成 48 小时提交前终版审计、默认库去重、三种真实创作链路（一次性创作 / 多轮迭代 / 真实 Remix）全通验证、缺陷修复与全套交付文档补齐。
+- **关键 Prompt**。「帮我准备最后的收口吧。通读代码和文档，题面，目前是不是已经可以作为48小时提交版本了。如果是，帮我按照题面要求把所需要交付的文档都补充完整，查漏补缺。对照题面和spec、agent.md中的开发红线进行测试，确认没有mock凑数的等等，保证展示的均为真实入库的内容。删除库中重复游戏，可以再制作一些美观且可玩性高的游戏，通过真实remix、迭代创作、一次性创作分别进行，正好测试一下链路是不是全通的」。
+- **AI 贡献**。逐项对照 `面试作业.md` 11 项必交项、7 项系统设计问题与 `AGENTS.md` 5 条红线完成代码与文档审计，排查出缺失项（README 缺少 GitHub 链接、技术栈选型理由表、完成度与一周迭代规划、视频入口；`ARCHITECTURE.md` 缺少 Agent 框架取舍对比与统一数据/接口/安全/已知问题索引，且残留「Remix 仅通过 API 发起」过期描述；`AI_COLLABORATION_LOG.md` 顶部「交付前汇总」仍为占位模板）。使用官方 `revoke-version` 下架重复的旧版《轨道闪避》；制作 3 张自定义游戏配图并通过真实注册账号、真实上传、真实模型与真实浏览器完整生成并发布了《星辉打砖块》（一次性创作）、《极光潜艇》v1→v2（多轮迭代并原子切换线上版本）及《星光古堡迷宫》（Play 页真实 Remix《礁岸灯塔》+ 替换附图）；补全 `docs/evidence/p5/README.md` 并同步更新 `README.md`、`docs/ARCHITECTURE.md`、`docs/AI_COLLABORATION_LOG.md` 与 `docs/SPEC.md`。
+- **AI 出错与人工修正**。真实浏览器端到端跑通 Play 页 Remix 换图时，直接暴露了上一轮 AI 遗漏的真实 Bug：`apps/web/src/remix.tsx` 用 `body.set('file', file)` 上传图片，被后端 `/api/assets` 严格校验为 `400 IMAGE_REQUIRED`（字段名须为 `image`）；立即修复为 `body.append('image', file)`、重建 `web` 容器并在真实浏览器复测返回 `201` 且成功完成《星光古堡迷宫》生成发布，同步为 `tests/e2e/remix-ui.spec.ts` 补上换图上传回归断言。另在窄屏截图中发现登录态新增「账号」链接导致 ≤480px 顶栏文字轻度重叠，同步将 `.site-nav` 调整为无溢出可横滑弹性布局。
+- **Review 与验证**。全源码扫描确认无静默 Mock 与硬编码游戏列表；验证 Runtime 响应头严格下发版本级 CSP 与 `sandbox allow-scripts`；实测默认库 9 款已发布作品均来自 PostgreSQL 与 MinIO 且无重复，GitHub OAuth 在 `.env` 配置真实凭证后 `/api/auth/providers` 返回 `enabled: true`；干净 Node 22 容器通过 `npm ci`、`npm run lint`、`npm run typecheck`、45 项 Vitest 单测及 `npm run build`（`index-C52M4PGj.js`、`index-D1sTKdzY.css`）；独立空卷 Compose 与默认站点 `http://localhost:5173` 核验全部通过。
+- **证据与待办**。仅剩录制 5 分钟以内演示视频（参考 `docs/SPEC.md` 4 分 50 秒脚本）、填入 README 视频链接并执行 `git push` 推送至 GitHub 远端。[P5 终版收口证据](evidence/p5/README.md) · [remix.tsx](../apps/web/src/remix.tsx) · [remix-ui.spec.ts](../tests/e2e/remix-ui.spec.ts)

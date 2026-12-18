@@ -2435,8 +2435,17 @@ button.version-more-btn {
   .upload-cta-pill { display: none; }
   .version-select { max-width: min(56vw, 220px); }
 }
-@media (max-width: 420px) {
-  .site-nav { gap: 4px; }
+@media (max-width: 480px) {
+  .site-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .site-nav::-webkit-scrollbar { display: none; }
+  .brand, .main-nav, .account-nav { flex-shrink: 0; }
   .main-nav { gap: 2px; }
   .main-nav a { padding-inline: 7px; font-size: 12px; }
   .account-nav .collection-link { padding-inline: 6px; font-size: 11.5px; }
