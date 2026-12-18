@@ -4,6 +4,7 @@ import { expect, test } from '@playwright/test';
 import sharp from 'sharp';
 import type { APIRequestContext, APIResponse } from '@playwright/test';
 import { assetResponse, jobAccepted, jobResponse, maxImageBytes, maxImageSide } from '../../packages/contracts/src/create.js';
+import { registerThroughUi, registerWithEmailCode } from './helpers/auth.js';
 
 const image = 'db/seeds/star-catcher/cover.png';
 
@@ -17,7 +18,7 @@ async function expectCode(response: APIResponse, status: number, code: string) {
 }
 
 async function createAccount(request: APIRequestContext) {
-  const response = await request.post('/api/auth/register', { data: credentials() });
+  const response = await registerWithEmailCode(request, credentials());
   expect(response.status()).toBe(201);
 }
 
@@ -26,10 +27,7 @@ test('creator registers, resumes a real job, signs out, and logs in again', asyn
   await expect(page).toHaveURL(/\/login$/);
   await page.getByRole('link', { name: '注册', exact: true }).click();
   const account = credentials();
-  await page.getByLabel('昵称').fill(account.displayName);
-  await page.getByLabel('邮箱').fill(account.email.toUpperCase());
-  await page.getByLabel('密码').fill(account.password);
-  await page.getByRole('button', { name: '注册', exact: true }).click();
+  await registerThroughUi(page, { ...account, email: account.email.toUpperCase() });
 
   await expect(page.getByRole('heading', { name: '创作游戏' })).toBeVisible();
   await expect(page).toHaveURL(/\/studio$/);
@@ -92,9 +90,10 @@ test('assets and jobs enforce access, input limits, and account boundaries', asy
     await expectCode(await request.post('/api/assets', { multipart: { image } }), 401, 'AUTH_REQUIRED');
     await expectCode(await request.post('/api/jobs', { data: { prompt } }), 401, 'AUTH_REQUIRED');
     const account = credentials();
-    expect((await owner.post('/api/auth/register', { data: account })).status()).toBe(201);
-    await expectCode(await owner.post('/api/auth/register', { data: { ...account, email: account.email.toUpperCase() } }),
-      409, 'EMAIL_IN_USE');
+    expect((await registerWithEmailCode(owner, account)).status()).toBe(201);
+    await expectCode(await owner.post('/api/auth/register', {
+      data: { ...account, email: account.email.toUpperCase(), verificationCode: '123456' },
+    }), 409, 'EMAIL_IN_USE');
     await createAccount(other);
     await expectCode(await owner.post('/api/jobs', { data: { prompt }, headers: { Origin: 'https://other.example.test' } }),
       403, 'ORIGIN_FORBIDDEN');
@@ -132,12 +131,12 @@ test('assets and jobs enforce access, input limits, and account boundaries', asy
 test('invalid text is rejected before writing a draft or uploading its image', async ({ page }) => {
   const account = credentials();
   await expectCode(await page.request.post('/api/auth/register', {
-    data: { ...account, displayName: '坏\u0000昵称' },
+    data: { ...account, displayName: '坏\u0000昵称', verificationCode: '123456' },
   }), 400, 'INVALID_REGISTRATION');
   await expectCode(await page.request.post('/api/auth/register', {
-    data: { ...account, email: 'invalid', password: 'short' },
+    data: { ...account, email: 'invalid', password: 'short', verificationCode: '123456' },
   }), 400, 'INVALID_REGISTRATION');
-  expect((await page.request.post('/api/auth/register', { data: account })).status()).toBe(201);
+  expect((await registerWithEmailCode(page.request, account)).status()).toBe(201);
   expect(await (await page.request.get('/api/auth/session')).json()).toMatchObject({ user: { email: account.email } });
   for (const data of [
     { prompt: '   ' }, { prompt: 'x'.repeat(4001) }, { prompt: '文本\u0000' }, { prompt: '文本\ud800' },

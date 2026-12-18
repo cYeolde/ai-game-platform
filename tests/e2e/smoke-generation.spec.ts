@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { jobAccepted, jobResponse } from '../../packages/contracts/src/create.js';
+import { registerWithEmailCode } from './helpers/auth.js';
 
 for (const [prompt, success, repairs] of [
   ['[smoke] move with arrow keys', true, 1],
@@ -8,9 +9,9 @@ for (const [prompt, success, repairs] of [
 ] as const) {
   test('explicit Responses fixture exercises AST and Headless Smoke · ' + prompt, async ({ request }) => {
     expect(process.env.P3_TEST_FIXTURE).toBe('1');
-    const registration = await request.post('/api/auth/register', { data: {
+    const registration = await registerWithEmailCode(request, {
       email: randomUUID() + '@example.test', password: randomUUID(), displayName: 'Smoke check',
-    } });
+    });
     expect(registration.status()).toBe(201);
     const submitted = await request.post('/api/jobs', { data: { prompt } });
     expect(submitted.status()).toBe(202);

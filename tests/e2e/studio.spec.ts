@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { draftResponse } from '../../packages/contracts/src/studio.js';
+import { registerThroughUi, registerWithEmailCode } from './helpers/auth.js';
 
 function account() {
   return { email: randomUUID() + '@example.test', password: randomUUID(), displayName: '作品作者' };
@@ -8,8 +9,8 @@ function account() {
 
 test('reject blank drafts, show private draft images, and delete a draft from its card', async ({ page, request }) => {
   const owner = account();
-  expect((await page.request.post('/api/auth/register', { data: owner })).status()).toBe(201);
-  expect((await request.post('/api/auth/register', { data: account() })).status()).toBe(201);
+  expect((await registerWithEmailCode(page.request, owner)).status()).toBe(201);
+  expect((await registerWithEmailCode(request, account())).status()).toBe(201);
   await page.goto('/studio');
   await page.getByLabel('游戏创意').fill('   ');
   for (const action of ['保存草稿', '提交创意']) {
@@ -57,10 +58,7 @@ test('save a draft, resume it after reload, resolve a conflict and queue the sav
     await expect(page).toHaveURL(/\/login$/);
     const owner = account();
     await page.getByRole('link', { name: '注册', exact: true }).click();
-    await page.getByLabel('昵称').fill(owner.displayName);
-    await page.getByLabel('邮箱').fill(owner.email);
-    await page.getByLabel('密码').fill(owner.password);
-    await page.getByRole('button', { name: '注册', exact: true }).click();
+    await registerThroughUi(page, owner);
     await expect(page).toHaveURL(/\/studio\/works$/);
     await expect(page.getByText('还没有保存的草稿。')).toBeVisible();
     await page.getByRole('link', { name: '新建创作' }).click();
@@ -73,7 +71,7 @@ test('save a draft, resume it after reload, resolve a conflict and queue the sav
     const draft = draftResponse.parse(await (await page.request.get(api)).json());
     expect(draft).toMatchObject({ revision: 1, prompt: '第一份草稿', assetId: expect.any(String), latestJob: null });
     expect((await page.request.get('/api/games/game-' + gameId)).status()).toBe(404);
-    expect((await other.post('/api/auth/register', { data: account() })).status()).toBe(201);
+    expect((await registerWithEmailCode(other, account())).status()).toBe(201);
     expect((await other.get(api)).status()).toBe(404);
     expect((await other.patch(api, { data: { prompt: '跨账号', revision: 1 } })).status()).toBe(404);
     expect((await other.post('/api/jobs', { data: { gameId, revision: 1 } })).status()).toBe(404);
@@ -111,7 +109,7 @@ test('save a draft, resume it after reload, resolve a conflict and queue the sav
 test('a generated version becomes ineligible after saving another draft revision', async ({ request }) => {
   test.skip(process.env.P3_TEST_FIXTURE !== '1', 'Uses the explicit integration test provider.');
   test.setTimeout(80_000);
-  expect((await request.post('/api/auth/register', { data: account() })).status()).toBe(201);
+  expect((await registerWithEmailCode(request, account())).status()).toBe(201);
   const draft = draftResponse.parse(await (await request.post('/api/studio/drafts', { data: { prompt: '按方向键移动。' } })).json());
   const submission = { data: { gameId: draft.gameId, revision: draft.revision },
     headers: { 'Idempotency-Key': randomUUID() } };

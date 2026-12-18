@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { accountResponse, oauthProvidersResponse, sessionResponse } from '../../packages/contracts/src/create.js';
+import { registerWithEmailCode } from './helpers/auth.js';
 
 const stubOrigin = process.env.OAUTH_STUB_ORIGIN;
 
@@ -13,7 +14,11 @@ test('GitHub OAuth full flow: signup, repeat login, anti-lockout, anti-takeover,
   expect(stubOrigin).toBeTruthy();
 
   const providers = oauthProvidersResponse.parse(await (await page.request.get('/api/auth/providers')).json());
-  expect(providers).toEqual({ github: { enabled: true }, google: { enabled: false } });
+  expect(providers).toEqual({
+    github: { enabled: true },
+    google: { enabled: false },
+    emailVerification: { enabled: true },
+  });
 
   const ghUser1 = { id: 710001 + Math.floor(Math.random() * 100000), login: 'gh-creator-' + randomUUID().slice(0, 6), name: 'GitHub 创作者' };
   const ghEmail1 = `${ghUser1.login}@example.test`;
@@ -89,8 +94,8 @@ test('GitHub OAuth full flow: signup, repeat login, anti-lockout, anti-takeover,
   const localEmail = `local-${randomUUID().slice(0, 8)}@example.test`;
   const localPassword = 'LocalPass1234!';
   const ghUser2 = { id: 810001 + Math.floor(Math.random() * 100000), login: 'gh-local-' + randomUUID().slice(0, 6), name: '本地合并测试' };
-  const registerRes = await page.request.post('/api/auth/register', {
-    data: { email: localEmail, password: localPassword, displayName: '本地用户' },
+  const registerRes = await registerWithEmailCode(page.request, {
+    email: localEmail, password: localPassword, displayName: '本地用户',
   });
   expect(registerRes.status()).toBe(201);
   await page.request.post('/api/auth/logout');
@@ -141,8 +146,8 @@ test('GitHub OAuth full flow: signup, repeat login, anti-lockout, anti-takeover,
   try {
     const otherPage = await otherCtx.newPage();
     const otherPass = 'OtherPass1234!';
-    expect((await otherPage.request.post('/api/auth/register', {
-      data: { email: `other-${randomUUID().slice(0, 8)}@example.test`, password: otherPass, displayName: '其他用户' },
+    expect((await registerWithEmailCode(otherPage.request, {
+      email: `other-${randomUUID().slice(0, 8)}@example.test`, password: otherPass, displayName: '其他用户',
     })).status()).toBe(201);
     await otherPage.goto('/me/account');
     await setNextGithub(otherPage.request, {

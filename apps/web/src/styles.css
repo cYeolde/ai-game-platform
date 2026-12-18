@@ -2352,6 +2352,44 @@ button.version-more-btn {
   font-size: 13.5px;
   margin-top: 4px;
 }
+.auth-config-banner {
+  margin: 0 0 16px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.25);
+  color: #92400e;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.auth-code-field {
+  display: grid;
+  gap: 7px;
+}
+.auth-code-field > label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.auth-code-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: stretch;
+}
+.auth-code-btn {
+  min-width: 108px;
+  padding: 0 14px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.auth-code-status {
+  margin: 0;
+  color: #047857;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
 .auth-divider {
   display: flex;
   align-items: center;

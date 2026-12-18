@@ -120,6 +120,7 @@ export function AccountSettings({ onSessionExpired }: { onSessionExpired: () => 
             <dl className="account-meta-list">
               <div><dt>昵称</dt><dd>{account.user.displayName}</dd></div>
               <div><dt>邮箱</dt><dd>{account.user.email}</dd></div>
+              <div><dt>邮箱验证</dt><dd>{account.user.emailVerified ? '已验证' : '未验证（历史账号）'}</dd></div>
               <div><dt>本地密码</dt><dd>{account.user.hasPassword ? '已设置' : '未设置（第三方登录创建）'}</dd></div>
             </dl>
           </section>

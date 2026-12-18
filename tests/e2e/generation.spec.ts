@@ -5,13 +5,14 @@ import type { APIRequestContext } from '@playwright/test';
 import sharp from 'sharp';
 import { jobAccepted, jobResponse, previewResponse, publishResponse } from '../../packages/contracts/src/create.js';
 import { versionPrefix } from '../../packages/contracts/src/play.js';
+import { registerWithEmailCode } from './helpers/auth.js';
 
 const runtime = process.env.PLAYWRIGHT_RUNTIME_ORIGIN ?? 'http://127.0.0.1:8081';
 
 async function register(request: APIRequestContext) {
-  expect((await request.post('/api/auth/register', { data: {
+  expect((await registerWithEmailCode(request, {
     email: randomUUID() + '@example.test', password: randomUUID(), displayName: 'P3 测试作者',
-  } })).status()).toBe(201);
+  })).status()).toBe(201);
 }
 
 test.describe('P3 Responses fixture', () => {

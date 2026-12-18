@@ -1,0 +1,22 @@
+services:
+  smtp-fixture:
+    image: ${P3_FIXTURE_SERVICES_IMAGE:-game-platform-services:local}
+    command: ["node", "/app/smtp-fixture.mjs"]
+    ports:
+      - "127.0.0.1:${SMTP_STUB_PORT:-58889}:8089"
+    volumes:
+      - ./tests/fixtures/smtp-fixture.mjs:/app/smtp-fixture.mjs:ro
+  api:
+    environment:
+      SMTP_HOST: smtp-fixture
+      SMTP_PORT: "2525"
+      SMTP_SECURE: "false"
+      SMTP_USER: fixture-mailer
+      SMTP_PASS: fixture-pass
+      SMTP_FROM: "Museplay <noreply@museplay.test>"
+      SMTP_ALLOW_INSECURE_LOCAL: "true"
+      EMAIL_MX_OVERRIDE_DOMAINS: '{"example.test":true,"museplay.test":true,"no-mx.test":false}'
+      EMAIL_CODE_IP_HOURLY_LIMIT: "200"
+    depends_on:
+      smtp-fixture:
+        condition: service_started

@@ -41,6 +41,7 @@ Compose 默认值可直接用于本地演示与游玩全部基线样例。`POSTG
 | `OPENAI_REASONING_EFFORT` | 可选 | 模型与网关支持时指定思考强度（`none` / `minimal` / `low` / `medium` / `high` / `xhigh`），留空使用网关默认值。 |
 | `PREVIEW_SIGNING_KEY` | 预览必填 | API 与 Runtime 签发/验证 10 分钟预览凭证的密钥，可用 `openssl rand -hex 32` 生成。 |
 | `GITHUB_CLIENT_ID`、`GITHUB_CLIENT_SECRET` | 可选 | 启用真实 GitHub OAuth 登录与账号绑定（回调地址填 `${WEB_ORIGIN}/api/auth/oauth/github/callback`）；留空时显式禁用，直访返回 `503 OAUTH_NOT_CONFIGURED`。 |
+| `SMTP_HOST`、`SMTP_PORT`、`SMTP_SECURE`、`SMTP_USER`、`SMTP_PASS`、`SMTP_FROM` | 注册必填 | 启用真实邮箱注册校验（DNS MX 预检 + 通用 SMTP 发送 6 位验证码，支持 QQ/163 465 SSL、Gmail/Outlook 587 STARTTLS 及阿里云邮件推送）；留空时严格禁用邮箱注册并返回 `503 EMAIL_NOT_CONFIGURED`。 |
 | `MODEL_PRICING_JSON` | 可选 | 填写匹配模型名、费率版本及每百万 Token 美元单价，供 Studio 展示估算成本覆盖状态。 |
 
 配置后执行 `docker compose up --build -d` 生效。
@@ -84,7 +85,7 @@ Compose 默认值可直接用于本地演示与游玩全部基线样例。`POSTG
 | --- | --- | --- |
 | **前端 Web** | React 19、Vite 7、TypeScript、React Router、Nginx | 组件化与路由清晰，Vite 生产构建极快；Nginx 同源代理 `/api` 规避业务接口 CORS 并透传真实客户端地址。 |
 | **后端 API & Runtime** | Node.js 22+、npm workspaces、TypeScript、Fastify 5、Zod 4 | API、Worker、Runtime 与 Web 共享 `packages/contracts` 强类型与 Zod 运行期校验；API 与独立运行域按职责拆分进程和域名。 |
-| **数据库** | PostgreSQL 17 + 11 个版本化 SQL 迁移（`001`–`011`） | 强事务与行锁（`FOR UPDATE` / `SKIP LOCKED`）同时支撑发布指针切换、草稿乐观锁、递归 CTE 附图血缘与 Worker 租约队列，避免引入额外 Redis 维护成本。 |
+| **数据库** | PostgreSQL 17 + 12 个版本化 SQL 迁移（`001`–`012`） | 强事务与行锁（`FOR UPDATE` / `SKIP LOCKED`）同时支撑发布指针切换、草稿乐观锁、邮箱验证码原子消费、递归 CTE 附图血缘与 Worker 租约队列，避免引入额外 Redis 维护成本。 |
 | **对象存储** | MinIO 私有桶 + AWS S3 SDK（`@aws-sdk/client-s3`） | 私有桶隔离 + 三组最小权限凭证；endpoint、region、bucket、寻址方式全可配置，可零代码修改迁移至阿里云 OSS 或 AWS S3。 |
 | **Agent 编排** | 自研 Typed StateGraph（`apps/worker/src/state-graph.ts`）+ Acorn AST Validator + 独立无网 Smoke 容器 | 相比重型 Python 框架，纯 TypeScript 状态图与 PostgreSQL 检查点共享事务与 `claim_id` fencing，崩溃断点续跑、修复预算控制和单测确定性更强。 |
 | **模型服务** | OpenAI Responses API 适配器（`gpt-6.2-sol`，`store: false`） | 统一支持多模态（Planner 接收 768px WebP 缩略图）与结构化 JSON 输出，明确区分规划、编码、迭代改写与最多两次批量诊断修复。 |

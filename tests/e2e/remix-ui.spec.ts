@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { jobAccepted, jobResponse, publishResponse } from '../../packages/contracts/src/create.js';
 import { gameDetailSchema } from '../../packages/contracts/src/play.js';
+import { registerThroughUi, registerWithEmailCode } from './helpers/auth.js';
 
 async function waitJob(request: import('@playwright/test').APIRequestContext, id: string) {
   const read = async () => {
@@ -20,9 +21,9 @@ test('guest clicks Remix from Play, signs in, generates, publishes with provenan
   const authorA = await playwright.request.newContext({ baseURL });
   let privateVersionId = '';
   try {
-    expect((await authorA.post('/api/auth/register', { data: {
+    expect((await registerWithEmailCode(authorA, {
       email: randomUUID() + '@example.test', password: randomUUID(), displayName: '私密作者',
-    } })).status()).toBe(201);
+    })).status()).toBe(201);
     const privSubmit = await authorA.post('/api/jobs', {
       data: { prompt: '私密未公开竞速' },
       headers: { 'Idempotency-Key': randomUUID() },
@@ -39,10 +40,11 @@ test('guest clicks Remix from Play, signs in, generates, publishes with provenan
   await page.getByRole('link', { name: '登录后 Remix 二创' }).click();
   await expect(page).toHaveURL(/\/login$/);
   await page.getByRole('link', { name: '注册', exact: true }).click();
-  await page.getByLabel('昵称').fill('二创作者');
-  await page.getByLabel('邮箱').fill(randomUUID() + '@example.test');
-  await page.getByLabel('密码').fill(randomUUID());
-  await page.getByRole('button', { name: '注册', exact: true }).click();
+  await registerThroughUi(page, {
+    displayName: '二创作者',
+    email: randomUUID() + '@example.test',
+    password: randomUUID(),
+  });
   await expect(page).toHaveURL(/\/studio\/remix\/star-catcher$/);
   await expect(page.getByRole('heading', { name: /基于《星星接力》二创/ })).toBeVisible();
 

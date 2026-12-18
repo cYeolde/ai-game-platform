@@ -192,9 +192,18 @@ type StateRow = {
   session_hash: string | null;
 };
 
-export function registerOAuth(api: FastifyInstance, database: Pool, webOrigin: string) {
+export function registerOAuth(
+  api: FastifyInstance,
+  database: Pool,
+  webOrigin: string,
+  emailVerificationEnabled = false,
+) {
   const github = readGithubOAuthConfig();
-  const providers: OAuthProviders = { github: { enabled: Boolean(github) }, google: { enabled: false } };
+  const providers: OAuthProviders = {
+    github: { enabled: Boolean(github) },
+    google: { enabled: false },
+    emailVerification: { enabled: emailVerificationEnabled },
+  };
   const callbackUri = new URL('/api/auth/oauth/github/callback', webOrigin).href;
 
   function requireGithub() {
@@ -258,7 +267,10 @@ export function registerOAuth(api: FastifyInstance, database: Pool, webOrigin: s
     reply.header('Cache-Control', 'no-store');
     const user = await requireUser(database, request);
     const [{ rows: [account] }, { rows: links }] = await Promise.all([
-      database.query<{ password_hash: string | null }>('SELECT password_hash FROM users WHERE id = $1', [user.id]),
+      database.query<{ password_hash: string | null; email_verified_at: Date | null }>(
+        'SELECT password_hash, email_verified_at FROM users WHERE id = $1',
+        [user.id],
+      ),
       database.query<{
         provider: 'github' | 'google';
         provider_login: string | null;
@@ -277,6 +289,7 @@ export function registerOAuth(api: FastifyInstance, database: Pool, webOrigin: s
         email: user.email,
         displayName: user.displayName,
         hasPassword: Boolean(account?.password_hash),
+        emailVerified: Boolean(account?.email_verified_at),
       },
       oauthAccounts: links.map((link) => ({
         provider: link.provider,
@@ -435,7 +448,7 @@ export function registerOAuth(api: FastifyInstance, database: Pool, webOrigin: s
         if (existingEmail) throw new OAuthFlowError('EMAIL_EXISTS_LINK_REQUIRED');
         userId = randomUUID();
         await connection.query(
-          'INSERT INTO users (id, email, password_hash, display_name) VALUES ($1, $2, NULL, $3)',
+          'INSERT INTO users (id, email, password_hash, display_name, email_verified_at) VALUES ($1, $2, NULL, $3, now())',
           [userId, identity.email, identity.displayName],
         );
         await connection.query(`

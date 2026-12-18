@@ -1,6 +1,6 @@
 # Museplay 系统架构与设计文档
 
-本文档对照[面试作业](../面试作业.md)的 7 项核心系统设计问题，以当前仓库已落地代码、SQL 迁移（`001`–`011`）和实测验证为依据，完整说明 Museplay 的总体架构、核心接口、数据模型、Multi-Agent 编排与架构取舍、远端产物协议、安全设计、OAuth 接入、失败恢复、可观测性与已知问题。
+本文档对照[面试作业](../面试作业.md)的 7 项核心系统设计问题，以当前仓库已落地代码、SQL 迁移（`001`–`012`）和实测验证为依据，完整说明 Museplay 的总体架构、核心接口、数据模型、Multi-Agent 编排与架构取舍、远端产物协议、安全设计、OAuth 接入、失败恢复、可观测性与已知问题。
 
 ## 1. 总体架构与核心接口
 
@@ -36,13 +36,13 @@ flowchart LR
 | `smoke` | 共享 Unix Socket (`/app/smoke-ipc`) | 独立无网容器（`network_mode: none`、`read_only: true`、`cap_drop: [ALL]`、`mem_limit: 256m`、`pids_limit: 64`），在限时子进程与受限 Canvas 上对通过 AST 的脚本执行多帧、键盘与指针冒烟测试。 |
 | `runtime` | `http://127.0.0.1:8081` | 与 Web 不同主机名的独立运行域 HTTP 服务，校验公开版本指针（含 10 分钟旧版宽限）或短期预览签名后，从私有 MinIO 桶读取对象并下发严格 CSP、禁缓存与 MIME 头。 |
 | `postgres` / `minio` | 仅 Compose 内网 | 持久化关系型元数据、任务/检查点/事件/埋点，以及私有对象存储（AWS S3 SDK，可配置切换阿里云 OSS）。 |
-| `init` / `minio-runtime-access` | 一次性初始化任务 | 以 PostgreSQL advisory lock 串行执行 `001`–`011` 迁移与 3 个基线样例导入（SHA-256 校验），随后自动创建 API/Worker/Runtime 三组最小权限 MinIO 凭据。 |
+| `init` / `minio-runtime-access` | 一次性初始化任务 | 以 PostgreSQL advisory lock 串行执行 `001`–`012` 迁移与 3 个基线样例导入（SHA-256 校验），随后自动创建 API/Worker/Runtime 三组最小权限 MinIO 凭据。 |
 
 ### 核心接口一览
 
 | 分组 | 端点 | 职责与边界 |
 | --- | --- | --- |
-| 认证与 OAuth | `POST /api/auth/register`、`POST /api/auth/login`、`GET /api/auth/session`、`POST /api/auth/logout`<br>`GET /api/auth/providers`、`GET /api/auth/account`<br>`GET /api/auth/oauth/github`、`GET /api/auth/oauth/github/callback`<br>`POST /api/auth/oauth/github/link-start`、`DELETE /api/auth/oauth/github` | 邮箱规范化与 scrypt 密码哈希、7 天 `HttpOnly; SameSite=Strict` 服务端会话 Cookie；GitHub OAuth（PKCE S256 + `SameSite=Lax` 浏览器绑定 Cookie + 密码复核绑定/解绑 + 会话轮换）。 |
+| 认证与 OAuth | `POST /api/auth/email-codes`、`POST /api/auth/register`、`POST /api/auth/login`、`GET /api/auth/session`、`POST /api/auth/logout`<br>`GET /api/auth/providers`、`GET /api/auth/account`<br>`GET /api/auth/oauth/github`、`GET /api/auth/oauth/github/callback`<br>`POST /api/auth/oauth/github/link-start`、`DELETE /api/auth/oauth/github` | 注册前执行 DNS MX 预检与通用 SMTP 6 位验证码校验（未配置返回 `503 EMAIL_NOT_CONFIGURED`，不静默降级）；邮箱规范化与 scrypt 密码哈希、7 天 `HttpOnly; SameSite=Strict` 服务端会话 Cookie；GitHub OAuth（PKCE S256 + `SameSite=Lax` 浏览器绑定 Cookie + 密码复核绑定/解绑 + 会话轮换）。 |
 | 发现与游玩 | `GET /api/games`、`GET /api/games/:slug`<br>`GET /api/discover?cursor=&limit=&q=&tag=`<br>`POST /api/play-events` | 读取已发布 `ready` 版本卡片/详情（含 `playCount`、`likeCount` 与仍公开源作品的 `remixedFrom`）；支持转义关键词搜索、服务端标签筛选、键集分页与 `availableTags`；接收同源访客 4 类 Play 事件（进程内限流 + 会话幂等去重）。 |
 | 互动与收藏 | `GET /api/me/game-interactions?gameIds=…`<br>`PUT / DELETE /api/games/:gameId/like`<br>`PUT / DELETE /api/games/:gameId/bookmark`<br>`GET /api/me/bookmarks?cursor=` | 登录态幂等点赞/收藏与个人收藏游标分页，过滤已撤下作品；写操作校验同源来源、会话与作品公开状态并在游戏行锁内与下架串行。 |
 | 素材管理 | `POST /api/assets`、`GET /api/assets/:assetId` | 仅接受单张 PNG/JPEG/WebP（≤5 MiB、≤4096 px），经 `sharp` 完整解码重编码并计算 SHA-256 后写入 `uploads/{userId}/{assetId}.{ext}`；读取严格校验作者归属并禁缓存。 |
@@ -53,7 +53,7 @@ flowchart LR
 
 ## 2. 数据模型
 
-当前数据库经过 11 个版本化 SQL 迁移（`db/migrations/001_published_games.sql` 至 `011_oauth_accounts.sql`），以 PostgreSQL 外键、复合外键、行锁与触发器保障状态一致性。
+当前数据库经过 12 个版本化 SQL 迁移（`db/migrations/001_published_games.sql` 至 `012_email_verification.sql`），以 PostgreSQL 外键、复合外键、行锁与触发器保障状态一致性。
 
 ```mermaid
 erDiagram
@@ -80,7 +80,7 @@ erDiagram
 
 | 数据表 | 关键字段与完整性约束 |
 | --- | --- |
-| `users`、`sessions` | 规范化小写邮箱唯一、`password_hash`（OAuth 纯建档可空）、`display_name`；`sessions` 存 `token_hash`（SHA-256）与过期时间，退出即删除。 |
+| `users`、`sessions`、`email_verification_codes` | 规范化小写邮箱唯一、`password_hash`（OAuth 纯建档可空）、`email_verified_at`、`display_name`；`sessions` 存 `token_hash`（SHA-256）与过期时间，退出即删除；`email_verification_codes` 存盐值与 SHA-256 验证码摘要、过期时间、重试计数与原子消费时间。 |
 | `oauth_accounts`、`oauth_states` | `oauth_accounts` 设 `(provider, provider_user_id)` 与 `(user_id, provider)` 双唯一约束；`oauth_states` 存 `state_hash`、`browser_binding_hash`、PKCE `code_verifier`、`return_to`，绑定态外键关联 `sessions(token_hash) ON DELETE CASCADE`，回调单次原子消费。 |
 | `assets` | `id`、`user_id`、`object_key`、`media_type`、`byte_size`、`width`、`height`、`sha256`；复合外键保证草稿与任务仅引用本人素材。 |
 | `games` | `author_id`、`slug` 唯一、`published_version_id`、`published_at`、`publication_revision`、`remixed_from_version_id`；复合外键 `(id, published_version_id) → game_versions(game_id, id)` 防止跨作品错指。 |

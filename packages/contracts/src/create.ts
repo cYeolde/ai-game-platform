@@ -8,14 +8,28 @@ export const imageMediaTypes = ['image/png', 'image/jpeg', 'image/webp'] as cons
 
 const validText = (text: string) => !text.includes('\0') && !/[\uD800-\uDFFF]/u.test(text);
 
+export const normalizedEmailInput = z.string().trim().toLowerCase().pipe(z.email().max(254));
+export const verificationCodeInput = z.string().trim().regex(/^[0-9]{6}$/);
+
 export const loginInput = z.object({
-  email: z.string().trim().toLowerCase().pipe(z.email().max(254)),
+  email: normalizedEmailInput,
   password: z.string().min(1).max(128).refine(validText),
 }).strict();
+
+export const emailCodeRequestInput = z.object({
+  email: normalizedEmailInput,
+}).strict();
+
+export const emailCodeResponse = z.strictObject({
+  email: z.string(),
+  expiresInSeconds: z.number().int().positive(),
+  cooldownSeconds: z.number().int().positive(),
+});
 
 export const registerInput = loginInput.extend({
   displayName: z.string().trim().min(1).max(40).refine(validText),
   password: z.string().min(8).max(128).refine(validText),
+  verificationCode: verificationCodeInput,
 });
 
 export const sessionResponse = z.object({
@@ -36,6 +50,7 @@ export type OAuthProvider = z.infer<typeof oauthProviderSchema>;
 export const oauthProvidersResponse = z.strictObject({
   github: z.strictObject({ enabled: z.boolean() }),
   google: z.strictObject({ enabled: z.boolean() }),
+  emailVerification: z.strictObject({ enabled: z.boolean() }),
 });
 export type OAuthProviders = z.infer<typeof oauthProvidersResponse>;
 
@@ -52,6 +67,7 @@ export const accountResponse = z.strictObject({
     email: z.string(),
     displayName: z.string(),
     hasPassword: z.boolean(),
+    emailVerified: z.boolean(),
   }),
   oauthAccounts: z.array(oauthAccountSchema),
   providers: oauthProvidersResponse,

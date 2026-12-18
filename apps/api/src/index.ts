@@ -66,8 +66,8 @@ api.get<{ Params: { slug: string } }>('/api/games/:slug', async (request, reply)
   };
 });
 
-registerAuth(api, database, web);
-registerOAuth(api, database, web);
+const { emailVerificationEnabled } = registerAuth(api, database, web);
+registerOAuth(api, database, web, emailVerificationEnabled);
 registerJobs(api, database, web);
 registerStudio(api, database, web, runtime);
 registerHistory(api, database);

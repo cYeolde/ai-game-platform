@@ -3,11 +3,12 @@ import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { jobAccepted, jobResponse, publishResponse } from '../../packages/contracts/src/create.js';
 import { versionHistory, jobHistory } from '../../packages/contracts/src/studio.js';
+import { registerWithEmailCode } from './helpers/auth.js';
 
 async function register(request: APIRequestContext) {
-  const response = await request.post('/api/auth/register', { data: {
+  const response = await registerWithEmailCode(request, {
     email: randomUUID() + '@example.test', password: randomUUID(), displayName: '版本验收',
-  } });
+  });
   expect(response.status()).toBe(201);
 }
 

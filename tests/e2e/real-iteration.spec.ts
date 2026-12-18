@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { jobAccepted, jobResponse, publishResponse } from '../../packages/contracts/src/create.js';
+import { registerWithEmailCode } from './helpers/auth.js';
 
 const basePrompt = '制作方向键移动的目标游戏。玩家从画布左边出发，按住右方向键越过右侧终点即获胜。不要添加障碍物，20 秒未达到则失败。用彩色矩形绘制，画布加载后立即可玩。';
 
@@ -25,9 +26,9 @@ async function generate(page: Page, data: object) {
 }
 
 async function register(page: Page) {
-  const registered = await page.request.post('/api/auth/register', { data: {
+  const registered = await registerWithEmailCode(page.request, {
     email: randomUUID() + '@example.test', password: randomUUID(), displayName: '真实链路验收',
-  } });
+  });
   expect(registered.status()).toBe(201);
 }
 

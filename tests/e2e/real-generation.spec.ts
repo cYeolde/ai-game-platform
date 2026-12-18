@@ -6,6 +6,7 @@ import sharp from 'sharp';
 import { jobAccepted, jobResponse, previewResponse, publishResponse } from '../../packages/contracts/src/create.js';
 import { readPreviewToken } from '../../packages/contracts/src/play.js';
 import type { GenerationJob } from '../../packages/contracts/src/create.js';
+import { registerWithEmailCode } from './helpers/auth.js';
 
 const collection = '做一个叫《彩色货仓》的 Canvas 限时收集游戏。观察附图的颜色和形状，为货物取名并把图绘制为货物。' +
   '720×450 画布中，三个货物依次固定在 (180,225)、(360,225)、(540,225)，每个中心的点击半径至少 55 像素。' +
@@ -23,7 +24,7 @@ test.describe('P3 real Responses', () => {
       const credentials = {
         email: randomUUID() + '@example.test', password: randomUUID(), displayName: '真实生成验收',
       };
-      const response = await page.request.post('/api/auth/register', { data: credentials });
+      const response = await registerWithEmailCode(page.request, credentials);
       expect(response.status()).toBe(201);
       await page.goto(imageGame ? '/studio' : '/create');
       await page.getByLabel('游戏创意').fill(imageGame ? collection : dodge);

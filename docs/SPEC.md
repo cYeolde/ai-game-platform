@@ -335,3 +335,12 @@ Node.js 22+ 下，将 `OPENAI_API_KEY`、`OPENAI_BASE_URL` 和 `OPENAI_MODEL` �
 | M2 · Play Remix 入口与溯源 | Play 页未登录回跳与登录发起 Remix、Studio 生成/预览/发布、公开溯源展示、撤销源作品后自动隐藏溯源及跨作者未发布基版拒绝通过。 | ☑ [实际结果](evidence/bonus-polish/README.md) |
 | M3 · GitHub OAuth | 迁移 `011` 通过。未配置返回 `503`；跨站回调登录建档、复登、同邮箱拒合并、密码复核绑定/解绑、防抢绑、重放 state 拒绝与防锁死（`409 LAST_AUTH_METHOD`）在隔离环境通过。 | ☑ [实际结果](evidence/bonus-polish/README.md) |
 | M4 · 文档与默认站点 | 同步更新架构、README 与 AI 协作记录，重建默认 Compose 站点 `http://localhost:5173`（保留默认卷）核对上线版本。 | ☑ [实际结果](evidence/bonus-polish/README.md) |
+
+## 11. 真实邮箱注册校验（SMTP + DNS MX + 验证码）
+
+本阶段按用户确认范围补齐真实邮箱注册校验：
+
+- **数据迁移（`012_email_verification.sql`）**。`users` 新增可空 `email_verified_at`（历史本地账号保留兼容，新注册与 GitHub 已验证主邮箱写入验证时间）；新增 `email_verification_codes`（存盐值与 SHA-256 摘要后的 6 位验证码、过期时间、尝试次数与消费时间）。
+- **发信与预检（`apps/api/src/email.ts`）**。实现通用 SMTP 客户端（支持 465 隐式 TLS、587 `STARTTLS`、`AUTH PLAIN` / `AUTH LOGIN` 与 UTF-8 MIME Base64 编码，公网凭据强制 TLS）。发码前通过 `dns.promises.resolveMx` 校验域名并拒绝 RFC 7505 Null MX 与无 MX 域名（`400 EMAIL_DOMAIN_INVALID`）；SMTP `RCPT TO` 拒收（`550`/`553`/`554` 等）返回 `400 EMAIL_RECIPIENT_REJECTED`；发信认证失败返回 `502 EMAIL_SMTP_AUTH_FAILED`。
+- **严格模式与防刷**。未配置 `SMTP_HOST` / `SMTP_FROM` 时，`GET /api/auth/providers` 暴露 `emailVerification: { enabled: false }`，`POST /api/auth/email-codes` 与 `POST /api/auth/register` 均返回 `503 EMAIL_NOT_CONFIGURED`，不静默降级。发码限制同邮箱 60 秒冷却（`429 EMAIL_CODE_COOLDOWN` + `Retry-After`）、每小时 5 次与单 IP 频控；验证码 10 分钟有效、最多尝试 5 次（`400 EMAIL_CODE_LOCKED`），注册事务内 `FOR UPDATE` 原子消费。
+- **前端与测试**。`/register` 新增 6 位邮箱验证码输入、倒计时发码按钮及未配置 SMTP 提示；`/me/account` 展示邮箱验证状态。单元测试（`tests/email-verification.test.ts`）与隔离 Compose 真实 TCP SMTP 测试桩（`tests/fixtures/compose.smtp.yaml`、`tests/e2e/email-verification.spec.ts` 及全量 11 个规格 30 项 E2E）均已通过。

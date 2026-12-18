@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
+import { registerThroughUi, registerWithEmailCode } from './helpers/auth.js';
 import { gamePage } from '../../packages/contracts/src/discovery.js';
 
 test('discovery cursors cover every public game and play continues across pages', async ({ page }) => {
@@ -87,10 +88,11 @@ test('guest signs in from Play, sets private interactions and removes a bookmark
   expect((await page.request.put(endpoint + '/like')).status()).toBe(401);
   await page.getByRole('link', { name: '登录后收藏' }).click();
   await page.getByRole('link', { name: '注册', exact: true }).click();
-  await page.getByLabel('昵称').fill('收藏玩家');
-  await page.getByLabel('邮箱').fill(randomUUID() + '@example.test');
-  await page.getByLabel('密码').fill(randomUUID());
-  await page.getByRole('button', { name: '注册', exact: true }).click();
+  await registerThroughUi(page, {
+    displayName: '收藏玩家',
+    email: randomUUID() + '@example.test',
+    password: randomUUID(),
+  });
   await expect(page).toHaveURL(/\/play\/star-catcher$/);
   const like = page.getByRole('button', { name: '点赞' });
   const bookmark = page.getByRole('button', { name: '收藏', exact: true });
@@ -107,9 +109,9 @@ test('guest signs in from Play, sets private interactions and removes a bookmark
   expect(await states.json()).toEqual([{ gameId: game.id, liked: true, bookmarked: true }]);
   const other = await playwright.request.newContext({ baseURL });
   try {
-    expect((await other.post('/api/auth/register', { data: {
+    expect((await registerWithEmailCode(other, {
       email: randomUUID() + '@example.test', password: randomUUID(), displayName: '另一玩家',
-    } })).status()).toBe(201);
+    })).status()).toBe(201);
     expect(await (await other.get(statesUrl)).json()).toEqual([{ gameId: game.id, liked: false, bookmarked: false }]);
     expect(await (await other.get('/api/me/bookmarks')).json()).toEqual({ items: [], nextCursor: null });
   } finally {
@@ -164,9 +166,9 @@ test('discover supports server-side search, wildcard escaping, tag filtering and
   expect(afterPlay.playCount).toBe(initialPlays + 1);
 
   // Register and like the game, verifying live count update and persistence after reload.
-  expect((await page.request.post('/api/auth/register', { data: {
+  expect((await registerWithEmailCode(page.request, {
     email: randomUUID() + '@example.test', password: randomUUID(), displayName: '统计玩家',
-  } })).status()).toBe(201);
+  })).status()).toBe(201);
   await page.reload();
   await expect(page.getByLabel(`游玩 ${initialPlays + 1} 次`)).toBeVisible();
   const likeBtn = page.getByRole('button', { name: /点赞/ });
