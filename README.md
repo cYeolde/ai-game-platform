@@ -14,7 +14,7 @@
 | 4 | **测试数据** | 空卷自动导入 3 款基线样例（含 Create 真实生成归档《星辉打砖块》）；本地演示库在线 8 款真库作品 → [样例与演示库实况](docs/DELIVERY.md#1-初始化样例与演示库实况) |
 | 5 | **环境变量** | [.env.example](.env.example)（真实密钥仅存本地 `.env`；扩展配置明细见 [交付手册](docs/DELIVERY.md#4-环境变量明细与运维排障)） |
 | 6 | **系统设计文档** | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)（架构、接口、数据模型、Agent 编排取舍、产物协议、安全、OAuth、恢复与已知问题） |
-| 7 | **演示视频** | [Bilibili 演示视频（BV1PjUez3Ebn）](https://www.bilibili.com/video/BV1PjUez3Ebn/)（≤5 分钟，覆盖完整旅程与数据库/日志对账；分镜见 [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md)） |
+| 7 | **演示视频** | [Bilibili 演示视频（BV1PjUez3Ebn）](https://www.bilibili.com/video/BV1PjUez3Ebn/)（≤5 分钟，覆盖完整旅程与数据库/日志对账） |
 | 8 | **技术栈说明** | 见下方「技术栈与选型理由」 |
 | 9 | **测试与验证证据** | 50 项单测、30 项隔离 E2E 与 P0–P5 全阶段实测 → [测试与证据索引](docs/DELIVERY.md#3-测试验证与阶段证据索引) |
 | 10 | **完成度说明** | 全部 MVP + 多项加分项、零 Mock 默认环境与一周迭代计划 → [完成度与规划](docs/DELIVERY.md#2-完成度mock-范围与一周迭代规划) |
@@ -69,4 +69,3 @@ npm run test:e2e
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)：系统架构图、核心接口、数据模型、Multi-Agent 编排取舍、安全与 OAuth 设计
 - [docs/AI_COLLABORATION_LOG.md](docs/AI_COLLABORATION_LOG.md)：AI 协作总览、贡献比例、关键 Prompt 与代表性人工修正
 - [docs/SPEC.md](docs/SPEC.md)：完整开发规格书与 P0–P5 阶段验收矩阵
-- [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md)：≤5 分钟演示视频完整分镜脚本
